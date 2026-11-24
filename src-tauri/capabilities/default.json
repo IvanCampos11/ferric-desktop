@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window may call Ferric's own commands and listen to its events. Nothing else: no filesystem, shell, opener or dialog access from JavaScript.",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}

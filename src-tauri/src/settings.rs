@@ -1,0 +1,86 @@
+//! User settings, persisted as `settings.json` in the app config dir.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Normalized server base URL, set after a successful pairing.
+    pub server_url: Option<String>,
+    /// Where new games are installed. Existing installs keep their folder.
+    pub library_dir: PathBuf,
+    /// Follow the `beta` channel when a game has one.
+    pub beta: bool,
+    pub max_parallel_downloads: u8,
+    pub device_name: String,
+    /// Default tool for Windows games on Linux (`None` = pick the best).
+    pub compat_tool: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        Self {
+            server_url: None,
+            library_dir: home.join("Games").join("Ferric"),
+            beta: false,
+            max_parallel_downloads: 8,
+            device_name: default_device_name(),
+            compat_tool: None,
+        }
+    }
+}
+
+/// Fields the frontend may change. Missing fields are left alone.
+#[derive(Debug, Deserialize)]
+pub struct SettingsPatch {
+    pub library_dir: Option<String>,
+    pub beta: Option<bool>,
+    pub max_parallel_downloads: Option<u8>,
+    pub device_name: Option<String>,
+    /// A tool id, or `""` for automatic.
+    pub compat_tool: Option<String>,
+}
+
+impl Settings {
+    pub fn apply(&mut self, patch: SettingsPatch) -> Result<()> {
+        if let Some(dir) = patch.library_dir {
+            let dir = PathBuf::from(dir.trim());
+            if !dir.is_absolute() || dir.parent().is_none() {
+                return Err(Error::invalid("Choose a full folder path for the library."));
+            }
+            self.library_dir = dir;
+        }
+        if let Some(beta) = patch.beta {
+            self.beta = beta;
+        }
+        if let Some(n) = patch.max_parallel_downloads {
+            self.max_parallel_downloads = n.clamp(1, 16);
+        }
+        if let Some(name) = patch.device_name {
+            let name = name.trim();
+            if name.is_empty() || name.len() > 64 {
+                return Err(Error::invalid("Device name must be 1–64 characters."));
+            }
+            self.device_name = name.to_string();
+        }
+        if let Some(tool) = patch.compat_tool {
+            self.compat_tool = Some(tool).filter(|t| !t.is_empty());
+        }
+        Ok(())
+    }
+}
+
+fn default_device_name() -> String {
+    let host = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    host.unwrap_or_else(|| format!("{} PC", crate::library::host_platform()))
+}

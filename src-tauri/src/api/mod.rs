@@ -1,0 +1,274 @@
+//! HTTP client for the Ferric client API. The bearer token lives only here and
+//! in the OS keychain; it is never handed to the webview.
+
+mod types;
+
+use std::{sync::Arc, time::Duration};
+
+use reqwest::{RequestBuilder, Response, StatusCode};
+use serde::de::DeserializeOwned;
+use url::Url;
+
+use crate::error::{Error, Result};
+pub use types::*;
+
+const USER_AGENT: &str = concat!("ferric-desktop/", env!("CARGO_PKG_VERSION"));
+const JSON_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_ASSET_BYTES: u64 = 32 << 20;
+
+#[derive(Clone)]
+pub struct ApiClient {
+    http: reqwest::Client,
+    server: Url,
+    token: Option<Arc<str>>,
+}
+
+/// Turns whatever the user typed ("games.example.com", "http://nas:8080/ferric")
+/// into a canonical base URL with a trailing slash.
+pub fn normalize_server_url(input: &str) -> Result<Url> {
+    let input = input.trim();
+    let with_scheme = if input.contains("://") {
+        input.to_string()
+    } else {
+        format!("https://{input}")
+    };
+    let bad = || Error::invalid("That doesn't look like a valid server address.");
+    let mut url = Url::parse(&with_scheme).map_err(|_| bad())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(bad());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(Error::invalid(
+            "Don't put a username or password in the server address.",
+        ));
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
+}
+
+impl ApiClient {
+    pub fn new(server: &Url, token: Option<String>) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .connect_timeout(Duration::from_secs(15))
+            // Applies per read, so large chunk downloads only fail when stalled.
+            .read_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(30))
+            // HTTP/1.1 on purpose: each parallel chunk download gets its own TCP
+            // connection. Over HTTP/2 they'd share one connection and one
+            // flow-control window, and a single lost packet slows them all.
+            .http1_only()
+            .build()?;
+        Ok(Self {
+            http,
+            server: server.clone(),
+            token: token.map(Into::into),
+        })
+    }
+
+    pub fn server(&self) -> &Url {
+        &self.server
+    }
+
+    /// `{server}/api/v1/client/{segments...}`, with each segment escaped.
+    fn endpoint(&self, segments: &[&str]) -> Url {
+        let mut url = self.server.clone();
+        url.path_segments_mut()
+            .expect("server URL is http(s)")
+            .pop_if_empty()
+            .extend(["api", "v1", "client"])
+            .extend(segments);
+        url
+    }
+
+    fn authed(&self, rb: RequestBuilder) -> Result<RequestBuilder> {
+        let token = self.token.as_deref().ok_or(Error::NotSignedIn)?;
+        Ok(rb.bearer_auth(token))
+    }
+
+    async fn json<T: DeserializeOwned>(rb: RequestBuilder) -> Result<T> {
+        let resp = check(rb.timeout(JSON_TIMEOUT).send().await?).await?;
+        Ok(resp.json().await?)
+    }
+
+    async fn no_content(rb: RequestBuilder) -> Result<()> {
+        check(rb.timeout(JSON_TIMEOUT).send().await?).await?;
+        Ok(())
+    }
+
+    // ---- Pairing (unauthenticated) ----
+
+    pub async fn pair_start(&self, name: &str, platform: &str) -> Result<PairStart> {
+        let body = serde_json::json!({ "name": name, "platform": platform });
+        Self::json(
+            self.http
+                .post(self.endpoint(&["pair", "start"]))
+                .json(&body),
+        )
+        .await
+    }
+
+    pub async fn pair_poll(&self, poll_token: &str) -> Result<PairPoll> {
+        let body = serde_json::json!({ "poll_token": poll_token });
+        Self::json(self.http.post(self.endpoint(&["pair", "poll"])).json(&body)).await
+    }
+
+    // ---- Authenticated ----
+
+    pub async fn me(&self) -> Result<Me> {
+        Self::json(self.authed(self.http.get(self.endpoint(&["me"])))?).await
+    }
+
+    pub async fn sign_out(&self) -> Result<()> {
+        Self::no_content(self.authed(self.http.post(self.endpoint(&["sign-out"])))?).await
+    }
+
+    pub async fn library(&self) -> Result<Vec<Game>> {
+        let r: LibraryResponse =
+            Self::json(self.authed(self.http.get(self.endpoint(&["library"])))?).await?;
+        Ok(r.into_games())
+    }
+
+    pub async fn game(&self, game_id: &str) -> Result<Game> {
+        let r: GameResponse =
+            Self::json(self.authed(self.http.get(self.endpoint(&["games", game_id])))?).await?;
+        Ok(r.into_game())
+    }
+
+    pub async fn manifest(&self, version_id: &str) -> Result<ManifestResponse> {
+        let url = self.endpoint(&["versions", version_id, "manifest"]);
+        Self::json(self.authed(self.http.get(url))?).await
+    }
+
+    pub async fn delta(&self, version_id: &str, from: &str) -> Result<Delta> {
+        let mut url = self.endpoint(&["versions", version_id, "delta"]);
+        url.query_pairs_mut().append_pair("from", from);
+        Self::json(self.authed(self.http.get(url))?).await
+    }
+
+    /// Starts a chunk download; the caller streams the body. With `from`, asks
+    /// for the rest of the chunk only (`206`); servers may ignore that (`200`).
+    pub async fn chunk(
+        &self,
+        version_id: &str,
+        file: usize,
+        chunk: usize,
+        from: Option<u64>,
+    ) -> Result<Response> {
+        let (file, chunk) = (file.to_string(), chunk.to_string());
+        let url = self.endpoint(&["versions", version_id, "files", &file, "chunks", &chunk]);
+        self.download(url, from).await
+    }
+
+    /// Starts a pack download (format 2: several small files concatenated).
+    pub async fn pack(&self, version_id: &str, pack: usize, from: Option<u64>) -> Result<Response> {
+        let pack = pack.to_string();
+        let url = self.endpoint(&["versions", version_id, "packs", &pack]);
+        self.download(url, from).await
+    }
+
+    async fn download(&self, url: Url, from: Option<u64>) -> Result<Response> {
+        let mut req = self.authed(self.http.get(url))?;
+        if let Some(from) = from {
+            req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        check(req.send().await?).await
+    }
+
+    /// Fetches server-relative artwork (`/assets/...`). Callers validate `path`.
+    pub async fn asset(&self, path: &str) -> Result<Vec<u8>> {
+        let url = self
+            .server
+            .join(path)
+            .map_err(|_| Error::invalid("bad asset path"))?;
+        let resp = check(
+            self.authed(self.http.get(url))?
+                .timeout(JSON_TIMEOUT)
+                .send()
+                .await?,
+        )
+        .await?;
+        if resp.content_length().is_some_and(|n| n > MAX_ASSET_BYTES) {
+            return Err(Error::invalid("asset too large"));
+        }
+        Ok(resp.bytes().await?.to_vec())
+    }
+
+    pub async fn report_playtime(&self, report: &PlaytimeReport) -> Result<()> {
+        Self::no_content(
+            self.authed(self.http.post(self.endpoint(&["playtime"])))?
+                .json(report),
+        )
+        .await
+    }
+}
+
+/// Maps non-2xx responses to `Error`.
+async fn check(resp: Response) -> Result<Response> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(Error::Unauthorized);
+    }
+    let body: Option<ApiErrorBody> = resp.json().await.ok();
+    let (code, message) = match body {
+        Some(b) => {
+            let msg = b.message.unwrap_or_else(|| b.error.replace('_', " "));
+            (b.error, msg)
+        }
+        // No JSON body (e.g. a reverse proxy answered): derive the code from
+        // the status so callers can still match on `not_found`, `conflict`...
+        None => (
+            code_for_status(status).to_string(),
+            format!("Server error ({})", status.as_u16()),
+        ),
+    };
+    Err(Error::Api {
+        status: status.as_u16(),
+        code,
+        message,
+    })
+}
+
+fn code_for_status(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        400 => "bad_request",
+        403 => "forbidden",
+        404 => "not_found",
+        409 => "conflict",
+        429 => "too_many_requests",
+        _ => "internal_error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_server_urls() {
+        let u = normalize_server_url(" games.example.com ").unwrap();
+        assert_eq!(u.as_str(), "https://games.example.com/");
+        let u = normalize_server_url("http://nas:8080/ferric?x=1").unwrap();
+        assert_eq!(u.as_str(), "http://nas:8080/ferric/");
+        assert!(normalize_server_url("ftp://x").is_err());
+        assert!(normalize_server_url("https://user:pw@x").is_err());
+    }
+
+    #[test]
+    fn endpoints_escape_ids_and_respect_subpaths() {
+        let server = normalize_server_url("http://nas/ferric").unwrap();
+        let api = ApiClient::new(&server, None).unwrap();
+        assert_eq!(
+            api.endpoint(&["games", "a/../b"]).as_str(),
+            "http://nas/ferric/api/v1/client/games/a%2F..%2Fb"
+        );
+    }
+}

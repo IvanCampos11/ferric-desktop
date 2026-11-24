@@ -1,0 +1,81 @@
+// Typed wrappers around the Rust commands in src-tauri/src/commands.rs.
+// This is the only file that calls `invoke`.
+
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type {
+  ActiveDownload,
+  AppError,
+  AppInfo,
+  CompatToolsView,
+  DownloadFinished,
+  DownloadsView,
+  GameDetail,
+  LibraryView,
+  PairFinished,
+  PairInfo,
+  Session,
+  Settings,
+  SettingsPatch,
+} from './types';
+
+export const ipc = {
+  appInfo: () => invoke<AppInfo>('app_info'),
+  session: () => invoke<Session>('session_get'),
+
+  pairStart: (serverUrl: string, deviceName: string) =>
+    invoke<PairInfo>('pair_start', { serverUrl, deviceName }),
+  pairCancel: () => invoke<void>('pair_cancel'),
+  pairOpenBrowser: () => invoke<void>('pair_open_browser'),
+  signOut: () => invoke<void>('sign_out'),
+
+  library: (refresh = false) => invoke<LibraryView>('library_get', { refresh }),
+  game: (gameId: string) => invoke<GameDetail>('game_get', { gameId }),
+
+  install: (gameId: string, versionId: string | null = null) =>
+    invoke<void>('install_game', { gameId, versionId }),
+  verify: (gameId: string) => invoke<void>('verify_game', { gameId }),
+  cancelDownload: (gameId: string) => invoke<void>('cancel_download', { gameId }),
+  downloads: () => invoke<DownloadsView>('downloads_get'),
+  uninstall: (gameId: string) => invoke<void>('uninstall_game', { gameId }),
+
+  launch: (gameId: string) => invoke<void>('launch_game', { gameId }),
+  stop: (gameId: string) => invoke<boolean>('stop_game', { gameId }),
+  openInstallDir: (gameId: string) => invoke<void>('open_install_dir', { gameId }),
+  openSaveLocation: (gameId: string, index: number) =>
+    invoke<void>('open_save_location', { gameId, index }),
+
+  compatTools: () => invoke<CompatToolsView>('compat_tools'),
+  setGameCompatTool: (gameId: string, tool: string | null) =>
+    invoke<void>('set_game_compat_tool', { gameId, tool }),
+  openPrefixDir: (gameId: string) => invoke<void>('open_prefix_dir', { gameId }),
+
+  settings: () => invoke<Settings>('settings_get'),
+  updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
+  pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
+};
+
+interface EventMap {
+  'pair:finished': PairFinished;
+  'downloads:progress': ActiveDownload;
+  'downloads:finished': DownloadFinished;
+  'library:changed': null;
+  'session:expired': null;
+  'game:error': { game_id: string; message: string };
+}
+
+export function on<K extends keyof EventMap>(
+  event: K,
+  handler: (payload: EventMap[K]) => void,
+): Promise<UnlistenFn> {
+  return listen<EventMap[K]>(event, (e) => handler(e.payload));
+}
+
+export function errorMessage(e: unknown): string {
+  if (e && typeof e === 'object' && 'message' in e) return String((e as AppError).message);
+  return String(e);
+}
+
+export function isUnauthorized(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as AppError).kind === 'unauthorized';
+}

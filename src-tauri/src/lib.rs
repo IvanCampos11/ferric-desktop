@@ -1,0 +1,73 @@
+//! Ferric desktop client. See README.md for the architecture overview.
+
+mod api;
+mod artwork;
+mod auth;
+mod commands;
+mod compat;
+mod downloads;
+mod error;
+mod fsutil;
+mod installs;
+mod launcher;
+mod library;
+mod pairing;
+mod paths;
+mod saves;
+mod settings;
+mod state;
+
+use tauri::Manager;
+
+pub fn run() {
+    tauri::Builder::default()
+        // Must be first: a second launch just focuses the existing window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
+        // Used from Rust only; the webview has no permission to call them.
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
+        .setup(|app| {
+            let state = state::AppState::load(app.handle())?;
+            app.manage(state);
+            downloads::start_worker(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::session_get,
+            commands::pair_start,
+            commands::pair_cancel,
+            commands::pair_open_browser,
+            commands::sign_out,
+            commands::library_get,
+            commands::game_get,
+            commands::install_game,
+            commands::verify_game,
+            commands::cancel_download,
+            commands::downloads_get,
+            commands::uninstall_game,
+            commands::launch_game,
+            commands::stop_game,
+            commands::open_install_dir,
+            commands::open_save_location,
+            commands::compat_tools,
+            commands::set_game_compat_tool,
+            commands::open_prefix_dir,
+            commands::settings_get,
+            commands::settings_update,
+            commands::pick_library_dir,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Ferric");
+}

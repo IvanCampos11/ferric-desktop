@@ -1,2 +1,157 @@
 # ferric-desktop
- Desktop client for the ferric server
+
+The desktop client for Ferric, a self-hosted game platform. Pair it with your
+server, browse your library, and install, update, verify and play games.
+
+Built with [Tauri 2](https://v2.tauri.app): a Rust backend does all the work, and
+a small Svelte UI renders it. **Linux is the main platform.** Windows and macOS
+builds work, but only run native games.
+
+## Features
+
+- **Device pairing.** Enter a short code in your browser. The app never sees your
+  password, and the token is stored in the OS keychain.
+- **Library.** Cover art, search, and offline mode. Installed games still play when
+  the server is down.
+- **Fast, safe downloads.** Chunks download in parallel and each SHA-256 is checked
+  before it's written. Downloads pause and resume, and survive a crash or reboot.
+- **Delta updates.** Only changed chunks are downloaded.
+- **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
+- **Beta channel opt-in and rollback** to any older version. Picking an older
+  version pins it.
+- **Play.** The setup command runs on first launch, playtime is tracked and reported,
+  and reports are queued while offline.
+- **Windows games on Linux.** A game with only a Windows build installs and plays
+  like any other, through Proton. Ferric uses
+  [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) when it's
+  installed, which runs Proton in the Steam Linux Runtime with protonfixes keyed
+  to the game's Steam app ID. Otherwise it runs Proton directly, or falls back
+  to Wine. It finds Proton builds from Steam, ProtonUp-Qt and distro packages
+  (GE-Proton is preferred), with a default in Settings and a per-game override.
+- **Save locations.** PCGamingWiki paths are resolved and can be opened in one
+  click. For a Windows build running through Proton, the *Windows* save
+  locations are used, resolved inside the game's prefix (`{appdata}` →
+  `…/pfx/drive_c/users/steamuser/AppData/Roaming`), with Windows-style
+  case-insensitive matching.
+
+## Development
+
+Prerequisites: Rust (1.82+), Node 20+, and the
+[Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
+On Linux that means `webkit2gtk-4.1`, plus a Secret Service provider (GNOME
+Keyring or KWallet) for token storage.
+
+```sh
+npm install
+npm run tauri dev     # run the app with hot reload
+npm run tauri build   # build installers into src-tauri/target/release/bundle
+
+cd src-tauri && cargo test   # Rust tests, including end-to-end download tests
+npm run check                # type-check the UI
+```
+
+## How it's organized
+
+The rule is: **logic lives in Rust; the UI only renders state and calls commands.**
+
+```
+src-tauri/src/
+  lib.rs           App setup: plugins, the ferric:// protocol, the command list
+  commands.rs      Every command the UI can call (thin; mirrors src/lib/ipc.ts)
+  state.rs         AppState: settings, session, install DB, queue; file locations
+  api/             HTTP client and wire types for /api/v1/client
+  pairing.rs       Pair flow: start, poll in background, save token
+  auth.rs          OS keychain read/write
+  library.rs       Version selection (native first, then Windows via Proton), per-game status
+  compat.rs        Proton/umu/Wine detection, runner choice, prefix layout
+  downloads/
+    mod.rs         Queue + worker, progress events, choosing install/update/verify
+    engine.rs      The install/update/verify/repair routine (read its header)
+    transfer.rs    Download pipeline: parallel fetchers → parallel disk writers
+    journal.rs     Resume journal of verified chunks
+    e2e_tests.rs   Engine tests against a mock server
+  installs.rs      installs.json + install-folder ownership markers
+  launcher.rs      Launch/stop games (native or through compat), setup command, playtime
+  saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
+  artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
+  paths.rs         Validation for every server-supplied path
+  fsutil.rs        Atomic JSON writes, positional writes, range hashing
+
+src/
+  lib/ipc.ts       Typed wrappers for every command and event
+  lib/types.ts     TypeScript mirrors of the Rust types
+  lib/state.svelte.ts  Global UI state, toasts, artwork URLs
+  views/           Pair, Library, GameDetail, Downloads, Settings
+```
+
+**Adding a feature** usually means: write the logic in a Rust module, expose it in
+`commands.rs` and register it in `lib.rs`, add a wrapper in `src/lib/ipc.ts`,
+then call it from a view.
+
+**Events** (Rust → UI): `downloads:progress`, `downloads:finished`,
+`library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`.
+
+### Where data lives
+
+| What | Where |
+|---|---|
+| Settings | `<config dir>/dev.ferric.desktop/settings.json` |
+| Installed games, library cache, queued playtime, resume journals | `<data dir>/dev.ferric.desktop/` |
+| Artwork cache | `<cache dir>/dev.ferric.desktop/artwork/` |
+| Wine/Proton prefixes (one per Windows game; holds its saves) | `<data dir>/dev.ferric.desktop/prefixes/<slug>-<hash>/pfx` |
+| Output of the last launch, per game | `<data dir>/dev.ferric.desktop/logs/<game folder>.log` |
+| Extra Proton builds (optional) | `<data dir>/dev.ferric.desktop/compatibilitytools.d/` |
+| Client token | OS keychain, service `dev.ferric.desktop`, one entry per server URL |
+| Games | `~/Games/Ferric/<slug>/` by default (configurable) |
+
+## Security model
+
+- **The token never reaches JavaScript.** All API calls, including artwork via
+  the `ferric://` protocol, are made from Rust. The pairing poll token stays in
+  Rust too.
+- **The webview has almost no permissions** (`capabilities/default.json`): only
+  the app's own commands and event listening. There's no filesystem, shell,
+  opener or dialog access from JS. URLs and folders are opened by Rust commands
+  that take IDs, not paths.
+- **Strict CSP:** scripts only from the app bundle, and the IPC is the only
+  network access.
+- **Server input is untrusted.** Manifest paths, `removed` paths and launch
+  commands are validated: no absolute paths, `..`, drive letters or reserved
+  Windows names. Symlinks are never followed. Chunk sizes and counts are checked
+  against the manifest, and every chunk's hash is verified before it touches
+  disk.
+- **Uninstall only deletes folders Ferric created**, identified by a
+  `.ferric-install` marker containing the game ID.
+- **Repair never deletes saves** stored inside the install folder (`{game}/...`
+  save locations).
+
+## Notes and assumptions
+
+- Plain `http://` server URLs are allowed for LAN setups. Use HTTPS anywhere else.
+- The `/me` response shape isn't specified in the API docs. The client reads
+  `client.{id,name,platform}` and `user.{id,username,display_name}` if present
+  and ignores everything else. `/library` may be a bare array or `{ "games": [...] }`.
+- On Linux, a native build is preferred over a Windows one. To use the Windows
+  build anyway, pick it from the game's version list. Once installed, a game
+  keeps following updates for its platform.
+- Playtime for Windows games lasts until every process in the game's prefix has
+  exited (`wineserver -w`), so a launcher that hands off to the real game still
+  counts correctly. Stop kills the whole prefix (`wineserver -k`).
+- Uninstalling a Windows game keeps its prefix, because the saves live there.
+- Games with Steam DRM won't run, because there's no Steam client.
+- To see which Proton builds Ferric finds on your machine:
+  `cd src-tauri && cargo test detect_here -- --ignored --nocapture`.
+- One download runs at a time; the rest queue. Each download uses several
+  parallel HTTP/1.1 connections (8 by default, set in Settings), so a slow or
+  lossy connection only slows its own chunk. Memory is capped at 768 MB of
+  in-flight chunks.
+- A dropped or stalled connection (no data for 20 s) resumes mid-chunk if the
+  server's chunk endpoint supports `Range` requests (`206 Partial Content`).
+  Otherwise the chunk starts over. Adding Range support on the server is
+  worthwhile for large chunk sizes.
+- To measure download throughput on your own disk, run
+  `cd src-tauri && cargo test --release bench_install -- --ignored --nocapture`
+  (`BENCH_GB=8`, or `BENCH_FILE_KB=256` for many small files).
+- Following the API docs, "Verify files" deletes files in the install folder that
+  aren't in the manifest (except saves and the marker). Mods placed in the game
+  folder will be removed.

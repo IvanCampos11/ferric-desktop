@@ -1,0 +1,299 @@
+//! Wire types for the Ferric client API (v1). These are also sent to the
+//! frontend and stored on disk, so they derive both `Serialize` and
+//! `Deserialize`. Secrets (`PairPoll::Approved::token`) are never serialized.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Treats an explicit `null` like a missing field.
+fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Game {
+    pub id: String,
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub developers: Option<String>,
+    #[serde(default)]
+    pub publishers: Option<String>,
+    #[serde(default)]
+    pub genres: Option<String>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
+    pub steam_app_id: Option<u64>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub banner_url: Option<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub save_locations: Vec<SaveLocation>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    /// Newest first.
+    #[serde(default, deserialize_with = "null_default")]
+    pub versions: Vec<Version>,
+}
+
+impl Game {
+    pub fn display_title(&self) -> &str {
+        self.title
+            .as_deref()
+            .or(self.slug.as_deref())
+            .unwrap_or(&self.id)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaveLocation {
+    pub platform: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Version {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub platform: String,
+    pub channel: String,
+    #[serde(default)]
+    pub is_current: bool,
+    #[serde(default)]
+    pub launch_command: Option<String>,
+    #[serde(default)]
+    pub setup_command: Option<String>,
+    #[serde(default)]
+    pub total_size: u64,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+impl Version {
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// `/library` is documented as a list of games; accept a `{ "games": [...] }`
+/// wrapper too so a server-side tweak doesn't break old clients.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum LibraryResponse {
+    List(Vec<Game>),
+    Wrapped { games: Vec<Game> },
+}
+
+impl LibraryResponse {
+    pub fn into_games(self) -> Vec<Game> {
+        match self {
+            Self::List(g) | Self::Wrapped { games: g } => g,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum GameResponse {
+    Bare(Game),
+    Wrapped { game: Game },
+}
+
+impl GameResponse {
+    pub fn into_game(self) -> Game {
+        match self {
+            Self::Bare(g) | Self::Wrapped { game: g } => g,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestResponse {
+    pub manifest: Manifest,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Manifest {
+    /// 1 (no packs) or 2 (small files in packs).
+    pub format: u32,
+    pub chunk_size: u64,
+    pub files: Vec<ManifestFile>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub packs: Vec<Pack>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestFile {
+    pub path: String,
+    pub size: u64,
+    #[serde(default)]
+    pub executable: bool,
+    /// SHA-256 hex of each chunk. Empty for packed and empty files.
+    #[serde(default, deserialize_with = "null_default")]
+    pub chunks: Vec<String>,
+    /// Set for small files delivered inside a pack.
+    #[serde(default)]
+    pub pack: Option<PackRef>,
+}
+
+/// Where a packed file sits: which pack, at what offset, and its own hash.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PackRef {
+    pub index: usize,
+    pub offset: u64,
+    pub sha256: String,
+}
+
+/// Several small files' contents, concatenated in `files` order.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pack {
+    pub size: u64,
+    pub sha256: String,
+    /// Indexes into the manifest's `files`, in byte order.
+    pub files: Vec<usize>,
+}
+
+impl ManifestFile {
+    /// Files are tracked in "pieces": one per chunk, or a single piece covering
+    /// a whole packed file. Resume, verify and the journal all work on pieces.
+    pub fn piece_count(&self) -> usize {
+        if self.pack.is_some() {
+            1
+        } else {
+            self.chunks.len()
+        }
+    }
+
+    /// The expected SHA-256 of piece `i`.
+    pub fn piece_hash(&self, i: usize) -> Option<&str> {
+        match &self.pack {
+            Some(p) => (i == 0).then_some(p.sha256.as_str()),
+            None => self.chunks.get(i).map(String::as_str),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Delta {
+    pub chunk_size: u64,
+    #[serde(default)]
+    pub files: Vec<DeltaFile>,
+    /// Packs to download whole (format 2).
+    #[serde(default, deserialize_with = "null_default")]
+    pub packs: Vec<usize>,
+    #[serde(default)]
+    pub removed: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeltaFile {
+    /// Position in the *new* manifest's `files`.
+    pub index: usize,
+    pub path: String,
+    #[serde(default)]
+    pub chunks: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PairStart {
+    pub user_code: String,
+    pub poll_token: String,
+    pub verification_url: String,
+    #[serde(default)]
+    pub verification_url_complete: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub poll_interval_seconds: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum PairPoll {
+    Pending,
+    Approved { token: String },
+}
+
+/// `/me`. The shape of `client` and `user` isn't pinned down by the docs, so
+/// every field is optional and unknown fields are ignored.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Me {
+    pub client: Option<ClientInfo>,
+    pub user: Option<UserInfo>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClientInfo {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub platform: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserInfo {
+    pub id: Option<String>,
+    pub username: Option<String>,
+    pub display_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaytimeReport {
+    pub game_id: String,
+    pub started_at: String,
+    pub duration_seconds: u64,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ApiErrorBody {
+    pub error: String,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_tolerates_nulls() {
+        let g: Game = serde_json::from_str(
+            r#"{"id":"game_1","title":null,"save_locations":null,"versions":null}"#,
+        )
+        .unwrap();
+        assert_eq!(g.display_title(), "game_1");
+        assert!(g.save_locations.is_empty() && g.versions.is_empty());
+    }
+
+    #[test]
+    fn library_accepts_both_shapes() {
+        let a: LibraryResponse = serde_json::from_str(r#"[{"id":"a"}]"#).unwrap();
+        let b: LibraryResponse = serde_json::from_str(r#"{"games":[{"id":"a"}]}"#).unwrap();
+        assert_eq!(a.into_games().len(), 1);
+        assert_eq!(b.into_games().len(), 1);
+    }
+
+    #[test]
+    fn pair_poll_statuses() {
+        assert!(matches!(
+            serde_json::from_str::<PairPoll>(r#"{"status":"pending"}"#).unwrap(),
+            PairPoll::Pending
+        ));
+        let p: PairPoll =
+            serde_json::from_str(r#"{"status":"approved","client_id":"cli_1","token":"t"}"#)
+                .unwrap();
+        assert!(matches!(p, PairPoll::Approved { token } if token == "t"));
+    }
+}
