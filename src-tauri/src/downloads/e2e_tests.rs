@@ -66,7 +66,12 @@ async fn mount_version(server: &MockServer, id: &str, files: &[FakeFile]) {
 
 /// Serves a format 2 version: `chunked` files first, then each group in
 /// `packs` as one pack. Returns nothing; files keep that order in `files`.
-async fn mount_packed_version(server: &MockServer, id: &str, chunked: &[FakeFile], packs: &[&[FakeFile]]) {
+async fn mount_packed_version(
+    server: &MockServer,
+    id: &str,
+    chunked: &[FakeFile],
+    packs: &[&[FakeFile]],
+) {
     let mut files: Vec<_> = chunked
         .iter()
         .map(|f| {
@@ -88,7 +93,9 @@ async fn mount_packed_version(server: &MockServer, id: &str, chunked: &[FakeFile
             }));
             bytes.extend_from_slice(&f.data);
         }
-        pack_list.push(json!({ "size": bytes.len(), "sha256": fsutil::sha256_hex(&bytes), "files": indexes }));
+        pack_list.push(
+            json!({ "size": bytes.len(), "sha256": fsutil::sha256_hex(&bytes), "files": indexes }),
+        );
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/client/versions/{id}/packs/{pi}")))
             .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes))
@@ -106,7 +113,9 @@ async fn mount_packed_version(server: &MockServer, id: &str, chunked: &[FakeFile
     for (fi, f) in chunked.iter().enumerate() {
         for (ci, chunk) in f.data.chunks(CHUNK).enumerate() {
             Mock::given(method("GET"))
-                .and(path(format!("/api/v1/client/versions/{id}/files/{fi}/chunks/{ci}")))
+                .and(path(format!(
+                    "/api/v1/client/versions/{id}/files/{fi}/chunks/{ci}"
+                )))
                 .respond_with(ResponseTemplate::new(200).set_body_bytes(chunk.to_vec()))
                 .mount(server)
                 .await;
@@ -510,7 +519,10 @@ async fn packs_install_repair_and_update() {
     let dir = tmp.path().join("game");
 
     let big = [file("bin/game", b"0123456789abcdefghijKLMNO", true)];
-    let pack_a = [file("ui/a.png", b"AAAA", false), file("ui/b.png", b"BBBBBB", false)];
+    let pack_a = [
+        file("ui/a.png", b"AAAA", false),
+        file("ui/b.png", b"BBBBBB", false),
+    ];
     let pack_b = [file("cfg/x.ini", b"x=1", false)];
     mount_packed_version(&server, "p1", &big, &[&pack_a, &pack_b]).await;
 
@@ -519,13 +531,25 @@ async fn packs_install_repair_and_update() {
     for f in &all {
         assert_eq!(fs::read(dir.join(f.path)).unwrap(), f.data, "{}", f.path);
     }
-    assert_eq!((chunk_requests(&server, "p1").await, pack_requests(&server, "p1").await), (3, 2));
+    assert_eq!(
+        (
+            chunk_requests(&server, "p1").await,
+            pack_requests(&server, "p1").await
+        ),
+        (3, 2)
+    );
 
     // Corrupt a packed file: repair fetches only its pack.
     fs::write(dir.join("ui/b.png"), b"BROKEN").unwrap();
     run(&server, &dir, "p1", Kind::Verify, None).await;
     assert_eq!(fs::read(dir.join("ui/b.png")).unwrap(), b"BBBBBB");
-    assert_eq!((chunk_requests(&server, "p1").await, pack_requests(&server, "p1").await), (3, 3));
+    assert_eq!(
+        (
+            chunk_requests(&server, "p1").await,
+            pack_requests(&server, "p1").await
+        ),
+        (3, 3)
+    );
 
     // Update: only pack 1 changed (x.ini grew), via the delta's `packs`.
     let pack_b2 = [file("cfg/x.ini", b"x=2\ny=3", false)];
@@ -542,7 +566,13 @@ async fn packs_install_repair_and_update() {
     run(&server, &dir, "p2", Kind::Update, Some("p1")).await;
     assert_eq!(fs::read(dir.join("cfg/x.ini")).unwrap(), b"x=2\ny=3");
     assert_eq!(fs::read(dir.join("ui/a.png")).unwrap(), b"AAAA");
-    assert_eq!((chunk_requests(&server, "p2").await, pack_requests(&server, "p2").await), (0, 1));
+    assert_eq!(
+        (
+            chunk_requests(&server, "p2").await,
+            pack_requests(&server, "p2").await
+        ),
+        (0, 1)
+    );
 }
 
 #[tokio::test]
@@ -556,7 +586,11 @@ async fn refuses_unknown_manifest_format() {
         .mount(&server)
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    let api = ApiClient::new(&url::Url::parse(&format!("{}/", server.uri())).unwrap(), Some("t".into())).unwrap();
+    let api = ApiClient::new(
+        &url::Url::parse(&format!("{}/", server.uri())).unwrap(),
+        Some("t".into()),
+    )
+    .unwrap();
     let dir = tmp.path().join("game");
     let err = engine::run(engine::Job {
         api: &api,

@@ -263,8 +263,14 @@
   }
   .columns {
     display: grid;
-    grid-template-columns: 1fr 300px;
+    /* minmax(0, …): long content must not stretch the columns past the page. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
     gap: 32px;
+  }
+  @media (max-width: 1000px) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .description {
     line-height: 1.6;
@@ -288,7 +294,11 @@
     gap: 16px;
     align-content: start;
   }
+  .box select {
+    width: 100%;
+  }
   .box {
+    min-width: 0;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -302,14 +312,23 @@
     gap: 8px;
   }
   .save {
+    min-width: 0;
     display: flex;
     justify-content: space-between;
     gap: 8px;
     align-items: baseline;
   }
   .save code {
+    flex: 1;
+    min-width: 0;
     word-break: break-all;
     color: var(--muted);
+  }
+  /* The path wraps; the button never shrinks or breaks into letters. */
+  .save button {
+    flex-shrink: 0;
+    white-space: nowrap;
+    overflow-wrap: normal;
   }
   .small {
     font-size: 12px;

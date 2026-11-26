@@ -2,9 +2,9 @@
 // anything that needs real logic belongs in Rust.
 
 import { errorMessage, isUnauthorized } from './ipc';
-import type { ActiveDownload, AppInfo, Session } from './types';
+import type { ActiveDownload, AppInfo, Session, UploadProgress } from './types';
 
-export type View = 'library' | 'game' | 'downloads' | 'settings';
+export type View = 'library' | 'game' | 'downloads' | 'uploads' | 'settings';
 
 export interface Toast {
   id: number;
@@ -19,6 +19,10 @@ export const app = $state({
   gameId: null as string | null,
   /** Latest progress of the active download, from `downloads:progress`. */
   download: null as ActiveDownload | null,
+  /** Live progress of running uploads, by id, from `uploads:progress`. */
+  uploads: {} as Record<string, UploadProgress>,
+  /** Bumped when an upload ends so the upload list re-fetches. */
+  uploadTick: 0,
   /** Bumped on `library:changed` so views re-fetch. */
   libraryTick: 0,
   toasts: [] as Toast[],

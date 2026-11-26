@@ -59,6 +59,7 @@ pub struct AppState {
     pub library: Mutex<LibraryCache>,
     pub downloads: Downloads,
     pub running: Running,
+    pub uploads: crate::uploads::Uploads,
     pub pairing: Mutex<Option<Pairing>>,
     /// Serializes access to the pending-playtime file.
     pub playtime_lock: tokio::sync::Mutex<()>,
@@ -81,6 +82,7 @@ impl AppState {
             session: RwLock::new(session),
             downloads: Downloads::default(),
             running: Running::default(),
+            uploads: Default::default(),
             pairing: Mutex::new(None),
             playtime_lock: tokio::sync::Mutex::new(()),
             paths,

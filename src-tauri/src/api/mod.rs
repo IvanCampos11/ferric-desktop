@@ -19,6 +19,9 @@ const MAX_ASSET_BYTES: u64 = 32 << 20;
 #[derive(Clone)]
 pub struct ApiClient {
     http: reqwest::Client,
+    /// For upload parts: no per-read timeout, because a slow uplink can take
+    /// longer than that to send a 16 MiB part before the server answers.
+    upload_http: reqwest::Client,
     server: Url,
     token: Option<Arc<str>>,
 }
@@ -64,8 +67,15 @@ impl ApiClient {
             // flow-control window, and a single lost packet slows them all.
             .http1_only()
             .build()?;
+        let upload_http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .connect_timeout(Duration::from_secs(15))
+            .tcp_keepalive(Duration::from_secs(30))
+            .http1_only()
+            .build()?;
         Ok(Self {
             http,
+            upload_http,
             server: server.clone(),
             token: token.map(Into::into),
         })
@@ -197,6 +207,73 @@ impl ApiClient {
             return Err(Error::invalid("asset too large"));
         }
         Ok(resp.bytes().await?.to_vec())
+    }
+
+    // ---- Uploads (admins only) ----
+
+    pub async fn upload_targets(&self) -> Result<UploadTargets> {
+        Self::json(self.authed(self.http.get(self.endpoint(&["uploads", "targets"])))?).await
+    }
+
+    pub async fn upload_start(&self, body: &StartUpload) -> Result<UploadInfo> {
+        // The file list can be large (up to 128 MiB for a million files).
+        let rb = self.authed(self.upload_http.post(self.endpoint(&["uploads"])))?;
+        let resp = check(
+            rb.json(body)
+                .timeout(Duration::from_secs(600))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(resp.json().await?)
+    }
+
+    pub async fn uploads(&self) -> Result<Vec<UploadInfo>> {
+        let r: UploadList =
+            Self::json(self.authed(self.http.get(self.endpoint(&["uploads"])))?).await?;
+        Ok(r.into_uploads())
+    }
+
+    pub async fn upload(&self, id: &str) -> Result<UploadInfo> {
+        Self::json(self.authed(self.http.get(self.endpoint(&["uploads", id])))?).await
+    }
+
+    /// Sends one part. The server checks its length and hash before writing.
+    pub async fn upload_part(
+        &self,
+        id: &str,
+        part: u64,
+        sha256: &str,
+        data: Vec<u8>,
+    ) -> Result<()> {
+        // Generous: at least 2 minutes, or 32 KiB/s for the whole part.
+        let timeout = Duration::from_secs(120.max(data.len() as u64 / (32 << 10)));
+        let part = part.to_string();
+        let rb = self
+            .authed(
+                self.upload_http
+                    .put(self.endpoint(&["uploads", id, "parts", &part])),
+            )?
+            .header("X-Ferric-Part-Sha256", sha256)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(data)
+            .timeout(timeout);
+        check(rb.send().await?).await?;
+        Ok(())
+    }
+
+    pub async fn upload_finish(&self, id: &str) -> Result<UploadFinished> {
+        // Moving files into the library can take a while for big versions.
+        let rb = self.authed(
+            self.upload_http
+                .post(self.endpoint(&["uploads", id, "finish"])),
+        )?;
+        let resp = check(rb.timeout(Duration::from_secs(600)).send().await?).await?;
+        Ok(resp.json().await?)
+    }
+
+    pub async fn upload_cancel(&self, id: &str) -> Result<()> {
+        Self::no_content(self.authed(self.http.delete(self.endpoint(&["uploads", id])))?).await
     }
 
     pub async fn report_playtime(&self, report: &PlaytimeReport) -> Result<()> {

@@ -149,7 +149,8 @@ pub async fn download(d: Download<'_>, todo: Vec<Unit>) -> Result<()> {
             let mut data = fetcher.fetch().await?;
             drop(conn); // the next download can start while this one is written
             if let Unit::Pack(p) = unit {
-                data = tokio::task::spawn_blocking(move || check_pack_files(&plan, p, data)).await??;
+                data =
+                    tokio::task::spawn_blocking(move || check_pack_files(&plan, p, data)).await??;
             }
             tx.send(Verified {
                 unit,
@@ -250,7 +251,11 @@ impl Fetcher {
         let from = (!buf.is_empty()).then_some(buf.len() as u64);
         let request = async {
             match self.unit {
-                Unit::Chunk(c) => self.api.chunk(&self.version_id, c.file, c.chunk, from).await,
+                Unit::Chunk(c) => {
+                    self.api
+                        .chunk(&self.version_id, c.file, c.chunk, from)
+                        .await
+                }
                 Unit::Pack(p) => self.api.pack(&self.version_id, p, from).await,
             }
         };
@@ -328,9 +333,17 @@ fn write_loop(
 }
 
 /// Writes one verified piece at its offset, syncs it, then journals it.
-fn write_piece(plan: &Plan, journal: &Journal, dir: &Path, c: ChunkRef, data: &[u8]) -> io::Result<()> {
+fn write_piece(
+    plan: &Plan,
+    journal: &Journal,
+    dir: &Path,
+    c: ChunkRef,
+    data: &[u8],
+) -> io::Result<()> {
     let (offset, _) = plan.range(c);
-    let file = OpenOptions::new().write(true).open(dir.join(&plan.rel[c.file]))?;
+    let file = OpenOptions::new()
+        .write(true)
+        .open(dir.join(&plan.rel[c.file]))?;
     write_all_at(&file, data, offset)?;
     // Durable before journaled, so the journal never claims missing data.
     // Syncing each piece right away also keeps the kernel's dirty-page backlog
@@ -371,7 +384,9 @@ fn sync_all<'a>(mut files: impl Iterator<Item = &'a File>) -> io::Result<()> {
         use std::os::fd::AsRawFd;
         match files.next() {
             // SAFETY: the fd belongs to an open `File` borrowed for this call.
-            Some(f) if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 => Err(io::Error::last_os_error()),
+            Some(f) if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 => {
+                Err(io::Error::last_os_error())
+            }
             _ => Ok(()),
         }
     }

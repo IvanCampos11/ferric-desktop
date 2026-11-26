@@ -16,6 +16,7 @@ mod paths;
 mod saves;
 mod settings;
 mod state;
+mod uploads;
 
 use tauri::Manager;
 
@@ -64,6 +65,14 @@ pub fn run() {
             commands::compat_tools,
             commands::set_game_compat_tool,
             commands::open_prefix_dir,
+            commands::upload_targets,
+            commands::upload_pick_dir,
+            commands::upload_scan,
+            commands::upload_start,
+            commands::uploads_list,
+            commands::upload_resume,
+            commands::upload_pause,
+            commands::upload_cancel,
             commands::settings_get,
             commands::settings_update,
             commands::pick_library_dir,

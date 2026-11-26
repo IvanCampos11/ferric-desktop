@@ -16,7 +16,10 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
+# The XDG desktop portal gives the desktop's native file dialog (KDE, GNOME...)
+# instead of GTK's own chooser, which also spams GLib-CRITICAL warnings on
+# GLib 2.76+.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"

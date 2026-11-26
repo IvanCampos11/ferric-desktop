@@ -112,5 +112,19 @@ code, .mono {
 .page {
   padding: 28px 32px;
   overflow-y: auto;
+  /* Pages only ever scroll vertically; anything too wide wraps or is cut. */
+  overflow-x: hidden;
   height: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Button labels never break mid-word. */
+.page button {
+  overflow-wrap: normal;
+}
+
+/* A select is as wide as its longest option unless told otherwise. */
+select {
+  max-width: 100%;
+  text-overflow: ellipsis;
 }

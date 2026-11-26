@@ -9,7 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    api::{Game, Me, Version},
+    api::{Game, Me, UploadTargets, Version},
     compat,
     downloads::{self, DownloadsView},
     error::{Error, Result},
@@ -21,6 +21,7 @@ use crate::{
     saves::{self, SaveContext, SaveEnv, SaveView},
     settings::{Settings, SettingsPatch},
     state::AppState,
+    uploads,
 };
 
 type St<'a> = State<'a, AppState>;
@@ -135,6 +136,7 @@ pub fn pair_open_browser(app: AppHandle, state: St<'_>) -> Result<()> {
 #[tauri::command]
 pub async fn sign_out(app: AppHandle, state: St<'_>) -> Result<()> {
     state.downloads.cancel_all();
+    state.uploads.pause_all();
     if let Ok(api) = state.api() {
         // Best effort: the token is forgotten locally either way.
         if let Err(e) = api.sign_out().await {
@@ -353,8 +355,10 @@ pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> R
 
 // ---- Playing ----
 
+// `async` so it runs on the Tokio runtime: spawning a `tokio::process` child
+// from a sync command (the GTK main thread) panics and aborts the app.
 #[tauri::command]
-pub fn launch_game(app: AppHandle, game_id: String) -> Result<()> {
+pub async fn launch_game(app: AppHandle, game_id: String) -> Result<()> {
     launcher::launch(&app, &game_id)
 }
 
@@ -482,6 +486,72 @@ pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> R
 /// Shows a native folder picker. Returns `None` if the user cancelled.
 #[tauri::command]
 pub async fn pick_library_dir(app: AppHandle) -> Result<Option<String>> {
+    pick_folder(&app).await
+}
+
+// ---- Uploads (admins only; the server answers 403 for everyone else) ----
+
+#[tauri::command]
+pub async fn upload_targets(state: St<'_>) -> Result<UploadTargets> {
+    state
+        .api()?
+        .upload_targets()
+        .await
+        .map_err(|e| unauthorized_guard(&state, e))
+}
+
+/// Shows a folder picker for the version to upload, then scans it.
+#[tauri::command]
+pub async fn upload_pick_dir(app: AppHandle) -> Result<Option<uploads::ScanSummary>> {
+    let Some(dir) = pick_folder(&app).await? else {
+        return Ok(None);
+    };
+    upload_scan(dir).await.map(Some)
+}
+
+/// Summarizes a folder: file count, size, platform guess, launch candidates.
+#[tauri::command]
+pub async fn upload_scan(dir: String) -> Result<uploads::ScanSummary> {
+    tokio::task::spawn_blocking(move || {
+        let dir = PathBuf::from(dir);
+        let files = uploads::scan(&dir)?;
+        Ok(uploads::summarize(&dir, &files))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn upload_start(app: AppHandle, request: uploads::StartRequest) -> Result<String> {
+    uploads::start(&app, request).await
+}
+
+#[tauri::command]
+pub async fn uploads_list(state: St<'_>) -> Result<Vec<uploads::UploadView>> {
+    uploads::list(&state)
+        .await
+        .map_err(|e| unauthorized_guard(&state, e))
+}
+
+#[tauri::command]
+pub fn upload_resume(app: AppHandle, id: String) -> Result<()> {
+    uploads::resume(&app, &id)
+}
+
+/// Stops sending; the upload stays on the server and can be resumed.
+#[tauri::command]
+pub fn upload_pause(state: St<'_>, id: String) {
+    state.uploads.pause(&id);
+}
+
+#[tauri::command]
+pub async fn upload_cancel(app: AppHandle, id: String) -> Result<()> {
+    uploads::cancel(&app, &id).await
+}
+
+// ---- Helpers ----
+
+/// Shows a native folder picker. `None` if the user cancelled.
+async fn pick_folder(app: &AppHandle) -> Result<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_folder(move |p| {
         let _ = tx.send(p);
@@ -491,8 +561,6 @@ pub async fn pick_library_dir(app: AppHandle) -> Result<Option<String>> {
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string()))
 }
-
-// ---- Helpers ----
 
 fn entry(state: &AppState, game: Game) -> GameEntry {
     let record = state.installs.lock().get(&game.id).cloned();

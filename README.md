@@ -28,6 +28,12 @@ builds work, but only run native games.
   to the game's Steam app ID. Otherwise it runs Proton directly, or falls back
   to Wine. It finds Proton builds from Steam, ProtonUp-Qt and distro packages
   (GE-Proton is preferred), with a default in Settings and a per-game override.
+- **Uploads (admins).** Admins get an Upload tab for sending a game version
+  from this computer to the server, as a new game or a new version of an
+  existing one. Files go up as 16 MiB parts, three at a time, each with its
+  SHA-256. If the app closes or the connection drops, Resume sends only the
+  parts the server is missing. Resuming is refused if any local file changed
+  since the upload started.
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -71,6 +77,7 @@ src-tauri/src/
     journal.rs     Resume journal of verified chunks
     e2e_tests.rs   Engine tests against a mock server
   installs.rs      installs.json + install-folder ownership markers
+  uploads.rs       Admin uploads: folder scan, part layout, resumable sending
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
@@ -100,6 +107,7 @@ then call it from a view.
 | Artwork cache | `<cache dir>/dev.ferric.desktop/artwork/` |
 | Wine/Proton prefixes (one per Windows game; holds its saves) | `<data dir>/dev.ferric.desktop/prefixes/<slug>-<hash>/pfx` |
 | Output of the last launch, per game | `<data dir>/dev.ferric.desktop/logs/<game folder>.log` |
+| Unfinished uploads started here (to resume) | `<data dir>/dev.ferric.desktop/uploads/` |
 | Extra Proton builds (optional) | `<data dir>/dev.ferric.desktop/compatibilitytools.d/` |
 | Client token | OS keychain, service `dev.ferric.desktop`, one entry per server URL |
 | Games | `~/Games/Ferric/<slug>/` by default (configurable) |

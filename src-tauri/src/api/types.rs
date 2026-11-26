@@ -247,6 +247,8 @@ pub struct UserInfo {
     pub id: Option<String>,
     pub username: Option<String>,
     pub display_name: Option<String>,
+    /// Admins can upload game versions from this computer.
+    pub is_admin: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -296,4 +298,118 @@ mod tests {
                 .unwrap();
         assert!(matches!(p, PairPoll::Approved { token } if token == "t"));
     }
+}
+
+// ---- Uploads (admins only) ----
+
+/// `GET /uploads/targets`: where a new version can go.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadTargets {
+    pub part_size: u64,
+    #[serde(default, deserialize_with = "null_default")]
+    pub libraries: Vec<String>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub games: Vec<UploadTargetGame>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadTargetGame {
+    pub id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub library_id: Option<String>,
+    #[serde(default)]
+    pub folder: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+    /// Existing version (folder) names.
+    #[serde(default, deserialize_with = "null_default")]
+    pub versions: Vec<String>,
+}
+
+/// `POST /uploads` body.
+#[derive(Debug, Clone, Serialize)]
+pub struct StartUpload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_game: Option<NewGame>,
+    pub version: UploadVersion,
+    pub files: Vec<UploadFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewGame {
+    pub folder: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadVersion {
+    pub name: String,
+    pub platform: String,
+    pub launch: String,
+    pub setup: Option<String>,
+    pub channel: String,
+    pub make_current: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UploadFile {
+    pub path: String,
+    pub size: u64,
+    pub executable: bool,
+}
+
+/// An upload as the server sees it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadInfo {
+    pub id: String,
+    #[serde(default)]
+    pub game_id: Option<String>,
+    #[serde(default)]
+    pub library_id: Option<String>,
+    #[serde(default)]
+    pub game_folder: Option<String>,
+    #[serde(default)]
+    pub version_name: Option<String>,
+    pub total_size: u64,
+    pub part_size: u64,
+    pub part_count: u64,
+    #[serde(default)]
+    pub file_count: u64,
+    #[serde(default, deserialize_with = "null_default")]
+    pub received_parts: Vec<u64>,
+    #[serde(default)]
+    pub received_bytes: u64,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+/// `GET /uploads` may be a bare list or wrapped.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum UploadList {
+    List(Vec<UploadInfo>),
+    Wrapped { uploads: Vec<UploadInfo> },
+}
+
+impl UploadList {
+    pub fn into_uploads(self) -> Vec<UploadInfo> {
+        match self {
+            Self::List(u) | Self::Wrapped { uploads: u } => u,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadFinished {
+    pub game_id: String,
+    pub version_id: String,
 }

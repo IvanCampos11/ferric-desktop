@@ -15,7 +15,12 @@ export interface AppInfo {
 
 export interface Me {
   client: { id: string | null; name: string | null; platform: string | null } | null;
-  user: { id: string | null; username: string | null; display_name: string | null } | null;
+  user: {
+    id: string | null;
+    username: string | null;
+    display_name: string | null;
+    is_admin: boolean;
+  } | null;
 }
 
 export interface Session {
@@ -177,3 +182,81 @@ export type SettingsPatch = Partial<
   /** A tool id, or '' for automatic. */
   compat_tool?: string;
 };
+
+// ---- Uploads (admins only) ----
+
+export interface UploadTargets {
+  part_size: number;
+  libraries: string[];
+  games: {
+    id: string;
+    title: string | null;
+    library_id: string | null;
+    folder: string | null;
+    archived: boolean;
+    versions: string[];
+  }[];
+}
+
+export interface ScanSummary {
+  dir: string;
+  folder_name: string;
+  file_count: number;
+  total_size: number;
+  platform_guess: Platform;
+  launch_candidates: string[];
+}
+
+export interface UploadVersion {
+  name: string;
+  platform: Platform;
+  launch: string;
+  setup: string | null;
+  channel: 'stable' | 'beta';
+  make_current: boolean;
+}
+
+export interface StartUploadRequest {
+  source_dir: string;
+  game_id: string | null;
+  new_game: { folder: string; title?: string; library_id?: string } | null;
+  version: UploadVersion;
+}
+
+export type UploadPhase = 'checking' | 'uploading' | 'finishing';
+
+export interface UploadProgress {
+  id: string;
+  phase: UploadPhase;
+  sent_bytes: number;
+  total_bytes: number;
+  bytes_per_sec: number;
+}
+
+export interface UploadView {
+  info: {
+    id: string;
+    game_folder: string | null;
+    version_name: string | null;
+    total_size: number;
+    part_count: number;
+    received_parts: number[];
+    received_bytes: number;
+    expires_at: string | null;
+  };
+  title: string | null;
+  resumable: boolean;
+  source_dir: string | null;
+  progress: UploadProgress | null;
+}
+
+export interface UploadDone {
+  id: string;
+  title: string;
+  version_name: string;
+  ok: boolean;
+  paused: boolean;
+  error: string | null;
+  game_id: string | null;
+  version_id: string | null;
+}

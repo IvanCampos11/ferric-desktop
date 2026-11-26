@@ -15,8 +15,14 @@ import type {
   PairFinished,
   PairInfo,
   Session,
+  ScanSummary,
   Settings,
   SettingsPatch,
+  StartUploadRequest,
+  UploadDone,
+  UploadProgress,
+  UploadTargets,
+  UploadView,
 } from './types';
 
 export const ipc = {
@@ -50,6 +56,14 @@ export const ipc = {
     invoke<void>('set_game_compat_tool', { gameId, tool }),
   openPrefixDir: (gameId: string) => invoke<void>('open_prefix_dir', { gameId }),
 
+  uploadTargets: () => invoke<UploadTargets>('upload_targets'),
+  uploadPickDir: () => invoke<ScanSummary | null>('upload_pick_dir'),
+  uploadStart: (request: StartUploadRequest) => invoke<string>('upload_start', { request }),
+  uploads: () => invoke<UploadView[]>('uploads_list'),
+  uploadResume: (id: string) => invoke<void>('upload_resume', { id }),
+  uploadPause: (id: string) => invoke<void>('upload_pause', { id }),
+  uploadCancel: (id: string) => invoke<void>('upload_cancel', { id }),
+
   settings: () => invoke<Settings>('settings_get'),
   updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
@@ -62,6 +76,8 @@ interface EventMap {
   'library:changed': null;
   'session:expired': null;
   'game:error': { game_id: string; message: string };
+  'uploads:progress': UploadProgress;
+  'uploads:finished': UploadDone;
 }
 
 export function on<K extends keyof EventMap>(

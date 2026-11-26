@@ -61,7 +61,9 @@ impl Journal {
         }
         let mut text = header + "\n";
         for c in &done {
-            let hash = manifest.files[c.file].piece_hash(c.chunk).unwrap_or_default();
+            let hash = manifest.files[c.file]
+                .piece_hash(c.chunk)
+                .unwrap_or_default();
             text.push_str(&format!("{} {} {hash}\n", c.file, c.chunk));
         }
         fs::write(path, text)?;

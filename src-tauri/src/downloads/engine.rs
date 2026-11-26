@@ -88,7 +88,9 @@ impl Plan {
 
     /// Expected SHA-256 of a piece. Validation guarantees it exists.
     pub fn hash(&self, c: ChunkRef) -> &str {
-        self.manifest.files[c.file].piece_hash(c.chunk).unwrap_or_default()
+        self.manifest.files[c.file]
+            .piece_hash(c.chunk)
+            .unwrap_or_default()
     }
 
     fn all_chunks(&self) -> impl Iterator<Item = ChunkRef> + '_ {
@@ -126,7 +128,10 @@ impl Plan {
 
     /// The pieces of every file in pack `p`.
     pub fn pack_pieces(&self, p: usize) -> impl Iterator<Item = ChunkRef> + '_ {
-        self.manifest.packs[p].files.iter().map(|&file| ChunkRef { file, chunk: 0 })
+        self.manifest.packs[p]
+            .files
+            .iter()
+            .map(|&file| ChunkRef { file, chunk: 0 })
     }
 }
 
@@ -172,7 +177,6 @@ pub async fn run(job: Job<'_>) -> Result<()> {
         .filter(|c| !journal.contains(*c))
         .collect();
 
-    let t_dl = std::time::Instant::now(); // TIMING
     let units = plan.units(&todo);
     let total = units.iter().map(|u| plan.unit_len(*u)).sum();
     job.progress.set_phase(Phase::Downloading, total);
@@ -190,9 +194,7 @@ pub async fn run(job: Job<'_>) -> Result<()> {
         units,
     )
     .await?;
-    eprintln!("TIMING download+write {:?}", t_dl.elapsed()); // TIMING
 
-    let t_fin = std::time::Instant::now(); // TIMING
     job.progress.set_phase(Phase::Finalizing, 0);
     blocking({
         let (plan, dir, protected) = (plan.clone(), job.dir.to_path_buf(), job.protected.clone());
@@ -208,7 +210,6 @@ pub async fn run(job: Job<'_>) -> Result<()> {
     })
     .await?;
 
-    eprintln!("TIMING finalize {:?}", t_fin.elapsed()); // TIMING
     if let Ok(j) = Arc::try_unwrap(journal) {
         j.delete();
     }
@@ -222,7 +223,9 @@ fn validate(manifest: Manifest) -> Result<Plan> {
             "This version uses a newer download format. Please update Ferric.",
         ));
     }
-    if manifest.format == 1 && (!manifest.packs.is_empty() || manifest.files.iter().any(|f| f.pack.is_some())) {
+    if manifest.format == 1
+        && (!manifest.packs.is_empty() || manifest.files.iter().any(|f| f.pack.is_some()))
+    {
         return Err(bad("packs in a format 1 manifest".into()));
     }
     let cs = manifest.chunk_size;
@@ -272,7 +275,12 @@ fn validate(manifest: Manifest) -> Result<Plan> {
             return Err(bad(format!("pack {pi} size doesn't match its files")));
         }
     }
-    if let Some(f) = manifest.files.iter().zip(&packed).find(|(f, p)| f.pack.is_some() && !**p) {
+    if let Some(f) = manifest
+        .files
+        .iter()
+        .zip(&packed)
+        .find(|(f, p)| f.pack.is_some() && !**p)
+    {
         return Err(bad(format!("{:?} isn't in its pack", f.0.path)));
     }
 
@@ -566,7 +574,11 @@ mod tests {
 
     fn packed(path: &str, size: u64, index: usize, offset: u64) -> ManifestFile {
         ManifestFile {
-            pack: Some(crate::api::PackRef { index, offset, sha256: "b".repeat(64) }),
+            pack: Some(crate::api::PackRef {
+                index,
+                offset,
+                sha256: "b".repeat(64),
+            }),
             ..file(path, size, 0)
         }
     }
@@ -576,8 +588,16 @@ mod tests {
         Manifest {
             format: 2,
             chunk_size: 10,
-            files: vec![file("big", 25, 3), packed("s/a", 3, 0, 0), packed("s/b", 4, 0, 3)],
-            packs: vec![crate::api::Pack { size: pack_size, sha256: "c".repeat(64), files: pack_files }],
+            files: vec![
+                file("big", 25, 3),
+                packed("s/a", 3, 0, 0),
+                packed("s/b", 4, 0, 3),
+            ],
+            packs: vec![crate::api::Pack {
+                size: pack_size,
+                sha256: "c".repeat(64),
+                files: pack_files,
+            }],
         }
     }
 
@@ -587,18 +607,33 @@ mod tests {
         assert_eq!(plan.all_chunks().count(), 5, "3 chunks + 2 packed files");
         assert_eq!(plan.range(ChunkRef { file: 2, chunk: 0 }), (0, 4));
         let all: Vec<_> = plan.all_chunks().collect();
-        assert_eq!(plan.units(&all), [
-            Unit::Chunk(ChunkRef { file: 0, chunk: 0 }),
-            Unit::Chunk(ChunkRef { file: 0, chunk: 1 }),
-            Unit::Chunk(ChunkRef { file: 0, chunk: 2 }),
-            Unit::Pack(0),
-        ]);
+        assert_eq!(
+            plan.units(&all),
+            [
+                Unit::Chunk(ChunkRef { file: 0, chunk: 0 }),
+                Unit::Chunk(ChunkRef { file: 0, chunk: 1 }),
+                Unit::Chunk(ChunkRef { file: 0, chunk: 2 }),
+                Unit::Pack(0),
+            ]
+        );
         assert_eq!(plan.unit_len(Unit::Pack(0)), 7);
 
-        assert!(validate(packed_manifest(vec![2, 1], 7)).is_err(), "out of order");
-        assert!(validate(packed_manifest(vec![1, 2], 8)).is_err(), "size mismatch");
-        assert!(validate(packed_manifest(vec![1], 3)).is_err(), "file missing from pack");
-        assert!(validate(packed_manifest(vec![1, 1, 2], 10)).is_err(), "file twice");
+        assert!(
+            validate(packed_manifest(vec![2, 1], 7)).is_err(),
+            "out of order"
+        );
+        assert!(
+            validate(packed_manifest(vec![1, 2], 8)).is_err(),
+            "size mismatch"
+        );
+        assert!(
+            validate(packed_manifest(vec![1], 3)).is_err(),
+            "file missing from pack"
+        );
+        assert!(
+            validate(packed_manifest(vec![1, 1, 2], 10)).is_err(),
+            "file twice"
+        );
         let mut m = packed_manifest(vec![1, 2], 7);
         m.format = 1;
         assert!(validate(m).is_err(), "packs need format 2");
@@ -610,9 +645,23 @@ mod tests {
     #[test]
     fn delta_packs() {
         let plan = validate(packed_manifest(vec![1, 2], 7)).unwrap();
-        let delta = Delta { chunk_size: 10, files: vec![], packs: vec![0], removed: vec![] };
-        assert_eq!(delta_plan(&plan, &delta).unwrap(), [ChunkRef { file: 1, chunk: 0 }, ChunkRef { file: 2, chunk: 0 }]);
-        let bad = Delta { packs: vec![1], ..delta };
+        let delta = Delta {
+            chunk_size: 10,
+            files: vec![],
+            packs: vec![0],
+            removed: vec![],
+        };
+        assert_eq!(
+            delta_plan(&plan, &delta).unwrap(),
+            [
+                ChunkRef { file: 1, chunk: 0 },
+                ChunkRef { file: 2, chunk: 0 }
+            ]
+        );
+        let bad = Delta {
+            packs: vec![1],
+            ..delta
+        };
         assert!(delta_plan(&plan, &bad).is_none());
     }
 

@@ -8,6 +8,7 @@
   import GameDetail from './views/GameDetail.svelte';
   import Downloads from './views/Downloads.svelte';
   import Settings from './views/Settings.svelte';
+  import Uploads from './views/Uploads.svelte';
 
   let loading = $state(true);
 
@@ -29,6 +30,13 @@
         toast('This device was signed out. Pair it again to continue.', true);
       }),
       on('game:error', (e) => toast(e.message, true)),
+      on('uploads:progress', (p) => (app.uploads[p.id] = p)),
+      on('uploads:finished', (u) => {
+        delete app.uploads[u.id];
+        app.uploadTick++;
+        if (u.ok) toast(`${u.title} ${u.version_name} uploaded. It appears in the library once the server has indexed it.`);
+        else if (u.error) toast(`Upload of ${u.title} ${u.version_name}: ${u.error}`, true);
+      }),
     ];
 
     (async () => {
@@ -41,11 +49,15 @@
     return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
-  const nav: { view: View; label: string }[] = [
-    { view: 'library', label: 'Library' },
-    { view: 'downloads', label: 'Downloads' },
-    { view: 'settings', label: 'Settings' },
-  ];
+  // Uploading is for admins only (the server refuses everyone else).
+  const nav = $derived(
+    [
+      { view: 'library' as View, label: 'Library' },
+      { view: 'downloads' as View, label: 'Downloads' },
+      ...(app.session?.me?.user?.is_admin ? [{ view: 'uploads' as View, label: 'Upload' }] : []),
+      { view: 'settings' as View, label: 'Settings' },
+    ],
+  );
 
   const userName = $derived(
     app.session?.me?.user?.display_name ?? app.session?.me?.user?.username ?? null,
@@ -67,7 +79,7 @@
             onclick={() => (app.view = item.view)}
           >
             {item.label}
-            {#if item.view === 'downloads' && app.download}
+            {#if (item.view === 'downloads' && app.download) || (item.view === 'uploads' && Object.keys(app.uploads).length)}
               <span class="badge">●</span>
             {/if}
           </button>
@@ -88,6 +100,8 @@
         {#key app.gameId}<GameDetail gameId={app.gameId} />{/key}
       {:else if app.view === 'downloads'}
         <Downloads />
+      {:else if app.view === 'uploads'}
+        <Uploads />
       {:else if app.view === 'settings'}
         <Settings />
       {/if}
