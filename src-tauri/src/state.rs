@@ -34,6 +34,9 @@ impl AppPaths {
     pub fn library(&self) -> PathBuf {
         self.data.join("library.json")
     }
+    pub fn cloud_saves(&self) -> PathBuf {
+        self.data.join("cloud_saves.json")
+    }
     pub fn pending_playtime(&self) -> PathBuf {
         self.data.join("pending_playtime.json")
     }
@@ -60,6 +63,7 @@ pub struct AppState {
     pub downloads: Downloads,
     pub running: Running,
     pub uploads: crate::uploads::Uploads,
+    pub cloud: crate::cloudsaves::CloudSaves,
     pub pairing: Mutex<Option<Pairing>>,
     /// Serializes access to the pending-playtime file.
     pub playtime_lock: tokio::sync::Mutex<()>,
@@ -83,6 +87,7 @@ impl AppState {
             downloads: Downloads::default(),
             running: Running::default(),
             uploads: Default::default(),
+            cloud: crate::cloudsaves::CloudSaves::load(&paths.cloud_saves()),
             pairing: Mutex::new(None),
             playtime_lock: tokio::sync::Mutex::new(()),
             paths,

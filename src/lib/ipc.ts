@@ -7,10 +7,12 @@ import type {
   ActiveDownload,
   AppError,
   AppInfo,
+  CloudSaveStatus,
   CompatToolsView,
   DownloadFinished,
   DownloadsView,
   GameDetail,
+  Launched,
   LibraryView,
   PairFinished,
   PairInfo,
@@ -45,7 +47,13 @@ export const ipc = {
   downloads: () => invoke<DownloadsView>('downloads_get'),
   uninstall: (gameId: string) => invoke<void>('uninstall_game', { gameId }),
 
-  launch: (gameId: string) => invoke<void>('launch_game', { gameId }),
+  /** Syncs cloud saves first (unless `skipSync`); a conflict means nothing started. */
+  launch: (gameId: string, skipSync = false) => invoke<Launched>('launch_game', { gameId, skipSync }),
+  savesStatus: (gameId: string) => invoke<CloudSaveStatus>('saves_status', { gameId }),
+  restoreSaveBackup: (gameId: string, snapshotId: string) =>
+    invoke<void>('saves_restore', { gameId, snapshotId }),
+  resolveSaves: (gameId: string, keep: 'cloud' | 'local') =>
+    invoke<void>('saves_resolve', { gameId, keep }),
   stop: (gameId: string) => invoke<boolean>('stop_game', { gameId }),
   openInstallDir: (gameId: string) => invoke<void>('open_install_dir', { gameId }),
   openSaveLocation: (gameId: string, index: number) =>

@@ -14,6 +14,7 @@ export interface AppInfo {
 }
 
 export interface Me {
+  server: { cloud_saves: boolean } | null;
   client: { id: string | null; name: string | null; platform: string | null } | null;
   user: {
     id: string | null;
@@ -74,6 +75,14 @@ export interface Game {
   save_locations: SaveLocation[];
   updated_at: string | null;
   versions: Version[];
+  /** The signed-in user's playtime on all devices. */
+  playtime: Playtime | null;
+}
+
+export interface Playtime {
+  total_seconds: number;
+  sessions: number;
+  last_played_at: string | null;
 }
 
 export type GameStatus =
@@ -123,6 +132,54 @@ export interface GameDetail {
   versions: Version[];
   saves: SaveView[];
   compat: CompatInfo | null;
+}
+
+// ---- Cloud saves ----
+
+export interface SaveSnapshot {
+  id: string;
+  device_name: string | null;
+  platform: string;
+  size: number;
+  created_at: string | null;
+}
+
+export type CloudSaveState =
+  | 'disabled'
+  | 'no_locations'
+  | 'offline'
+  | 'synced'
+  | 'local_changes'
+  | 'cloud_newer'
+  | 'conflict'
+  | 'missing'
+  | 'empty'
+  | 'error';
+
+export interface CloudSaveStatus {
+  state: CloudSaveState;
+  cloud: SaveSnapshot | null;
+  /** Every snapshot on the server, newest first; older ones are backups. */
+  snapshots: SaveSnapshot[];
+  synced_at: string | null;
+  message: string | null;
+}
+
+export interface SaveConflict {
+  local_modified_at: string | null;
+  local_device: string;
+  cloud: SaveSnapshot;
+  /** The cloud version is from another platform's build and can't be restored. */
+  platform_mismatch: boolean;
+  /** Every local save file is gone. */
+  local_missing: boolean;
+  /** The cloud version has no save files (deleted on another device). */
+  cloud_empty: boolean;
+}
+
+export interface Launched {
+  conflict: SaveConflict | null;
+  notice: string | null;
 }
 
 export interface CompatTool {

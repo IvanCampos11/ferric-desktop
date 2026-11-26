@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
   import { app, assetUrl, attempt, toast } from '../lib/state.svelte';
-  import { bytes, eta, percent, phaseLabel, platformLabel } from '../lib/format';
-  import type { CompatTool, GameDetail } from '../lib/types';
+  import { ago, bytes, duration, eta, percent, phaseLabel, platformLabel, when } from '../lib/format';
+  import type { CloudSaveState, CloudSaveStatus, CompatTool, GameDetail, SaveConflict } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
 
   let { gameId }: { gameId: string } = $props();
@@ -39,6 +39,76 @@
     busy = true;
     await attempt(fn);
     busy = false;
+  }
+
+  // ---- Playing, with cloud saves synced first ----
+
+  let launching = $state(false);
+  let conflict = $state<SaveConflict | null>(null);
+
+  async function play(skipSync = false) {
+    launching = true;
+    const r = await attempt(() => ipc.launch(gameId, skipSync));
+    launching = false;
+    if (r?.conflict) conflict = r.conflict;
+    else if (r?.notice) toast(r.notice);
+  }
+
+  async function keepSaves(keep: 'cloud' | 'local') {
+    conflict = null;
+    launching = true;
+    const ok = await attempt(() => ipc.resolveSaves(gameId, keep));
+    launching = false;
+    if (ok !== undefined) {
+      toast(keep === 'cloud' ? 'Restored the cloud saves' : 'Uploaded the saves from this computer');
+      await play();
+    }
+  }
+
+  function playWithoutSync() {
+    conflict = null;
+    play(true);
+  }
+
+  // Cloud save status loads on its own (it asks the server and hashes the
+  // save files), so the page shows right away with a placeholder there.
+  let cs = $state<CloudSaveStatus | null>(null);
+  let csRequest = 0;
+  $effect(() => {
+    app.libraryTick;
+    const n = ++csRequest;
+    ipc
+      .savesStatus(gameId)
+      .then((s) => n === csRequest && (cs = s))
+      .catch(() => n === csRequest && (cs = { state: 'error', cloud: null, snapshots: [], synced_at: null, message: null }));
+  });
+
+  const cloudLabels: Record<CloudSaveState, string> = {
+    disabled: '',
+    no_locations: '',
+    offline: "Can't reach the server. Saves sync when it's back.",
+    synced: 'Synced with the cloud',
+    local_changes: 'Changes on this computer upload before you next play',
+    cloud_newer: 'A newer save from another device is restored when you play',
+    conflict: "Saves changed here and on another device. You'll choose which to keep when you play.",
+    missing: "The save files on this computer are gone. When you play, you'll be asked whether to restore them from the cloud.",
+    empty: 'Nothing in the cloud yet. Saves upload after you play.',
+    error: "Couldn't check the cloud save",
+  };
+
+  // ---- Restoring an older cloud backup ----
+
+  let confirmRestore = $state<string | null>(null);
+
+  async function restoreBackup(id: string) {
+    confirmRestore = null;
+    busy = true;
+    const ok = await attempt(() => ipc.restoreSaveBackup(gameId, id));
+    busy = false;
+    if (ok !== undefined) {
+      toast("Restored that backup. This computer's previous saves were backed up first.");
+      app.libraryTick++;
+    }
   }
 
   async function uninstall() {
@@ -78,12 +148,14 @@
         <button class="primary big" onclick={() => run(() => ipc.stop(gameId))}>Stop</button>
         <span class="muted">Playing now</span>
       {:else if entry.status === 'installed'}
-        <button class="primary big" disabled={busy} onclick={() => run(() => ipc.launch(gameId))}>Play</button>
+        <button class="primary big" disabled={busy || launching} onclick={() => play()}>
+          {launching ? 'Syncing saves…' : 'Play'}
+        </button>
       {:else if entry.status === 'update_available'}
         <button class="primary big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
           Update to {entry.target?.name ?? 'latest'}
         </button>
-        <button disabled={busy} onclick={() => run(() => ipc.launch(gameId))}>Play anyway</button>
+        <button disabled={busy || launching} onclick={() => play()}>Play anyway</button>
       {:else if entry.status === 'not_installed'}
         <button class="primary big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
           Install{entry.target ? ` · ${bytes(entry.target.total_size)}` : ''}
@@ -115,6 +187,13 @@
         <button class="big" disabled>No version for this computer yet</button>
       {/if}
     </section>
+
+    {#if game.playtime && game.playtime.total_seconds > 0}
+      <p class="playtime muted">
+        Played {duration(game.playtime.total_seconds)}
+        {#if game.playtime.last_played_at} · last played {ago(game.playtime.last_played_at)}{/if}
+      </p>
+    {/if}
 
     <div class="columns">
       <div class="main">
@@ -195,6 +274,45 @@
         {#if detail.saves.length}
           <div class="box">
             <h3>Save files</h3>
+            {#if !cs}
+              <p class="cloud loading"><span class="dot"></span><span class="muted">Checking cloud save…</span></p>
+            {:else if cloudLabels[cs.state]}
+              <p class="cloud {cs.state}">
+                <span class="dot"></span>
+                <span>
+                  {cloudLabels[cs.state]}
+                  {#if cs.cloud && (cs.state === 'synced' || cs.state === 'local_changes')}
+                    <span class="muted small">· cloud copy from {cs.cloud.device_name ?? 'a device'}, {ago(cs.cloud.created_at)}</span>
+                  {/if}
+                  {#if cs.message}<span class="muted small">· {cs.message}</span>{/if}
+                </span>
+              </p>
+            {/if}
+            {#if cs && cs.snapshots.length > 0}
+              <details class="backups">
+                <summary>Cloud backups ({cs.snapshots.length})</summary>
+                {#each cs.snapshots as snap, i (snap.id)}
+                  <div class="backup">
+                    <div>
+                      <div>{when(snap.created_at)}{i === 0 ? ' · current' : ''}</div>
+                      <div class="muted small">
+                        {snap.device_name ?? 'Unknown device'} · {bytes(snap.size)}
+                        {#if snap.platform !== cs.cloud?.platform} · {platformLabel(snap.platform)}{/if}
+                      </div>
+                    </div>
+                    {#if confirmRestore === snap.id}
+                      <span class="buttons">
+                        <button class="danger" disabled={busy || entry.status === 'running'} onclick={() => restoreBackup(snap.id)}>Replace my saves</button>
+                        <button onclick={() => (confirmRestore = null)}>Keep</button>
+                      </span>
+                    {:else}
+                      <button disabled={busy || entry.status === 'running'} onclick={() => (confirmRestore = snap.id)}>Restore</button>
+                    {/if}
+                  </div>
+                {/each}
+                <p class="muted small">Restoring replaces the saves on this computer (they're backed up first) and makes that backup the cloud version again.</p>
+              </details>
+            {/if}
             {#if detail.compat}<p class="muted small">Windows save locations, inside this game's Windows drive.</p>{/if}
             {#each detail.saves as s, i}
               <div class="save">
@@ -209,6 +327,51 @@
       </aside>
     </div>
   </div>
+
+  {#if conflict}
+    <div class="overlay" role="presentation">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
+        <h2 id="conflict-title">Which saves do you want to keep?</h2>
+        {#if conflict.local_missing}
+          <p class="muted">The save files for {title} on this computer are gone. If you didn't delete them on purpose, restore the cloud saves.</p>
+        {:else if conflict.cloud_empty}
+          <p class="muted">The saves for {title} were deleted on {conflict.cloud.device_name ?? 'another device'}. Keep this computer's saves unless you want them gone here too.</p>
+        {:else}
+          <p class="muted">Your saves for {title} changed on this computer and on another device since they last synced.</p>
+        {/if}
+        <div class="sides">
+          <div class="side">
+            <h3>This computer</h3>
+            <p>{conflict.local_device}</p>
+            {#if conflict.local_missing}
+              <p class="error small">No save files</p>
+              <button class="danger" onclick={() => keepSaves('local')}>Start over (empty the cloud save)</button>
+            {:else}
+              <p class="muted">Last changed {when(conflict.local_modified_at)}</p>
+              <button class="primary" onclick={() => keepSaves('local')}>Keep these</button>
+            {/if}
+          </div>
+          <div class="side">
+            <h3>Cloud</h3>
+            <p>{conflict.cloud.device_name ?? 'Another device'}</p>
+            <p class="muted">Uploaded {when(conflict.cloud.created_at)}</p>
+            {#if conflict.cloud_empty}<p class="error small">No save files</p>{/if}
+            {#if conflict.platform_mismatch}
+              <p class="error small">This save is from the {platformLabel(conflict.cloud.platform)} version of the game, so it can't be used here.</p>
+            {/if}
+            <button class={conflict.cloud_empty ? 'danger' : 'primary'} disabled={conflict.platform_mismatch} onclick={() => keepSaves('cloud')}>
+              {conflict.cloud_empty ? 'Delete saves here too' : conflict.local_missing ? 'Restore these' : 'Keep these'}
+            </button>
+          </div>
+        </div>
+        <p class="muted small">The saves you don't keep aren't lost: the cloud keeps older versions as backups, and Ferric backs up this computer's saves before replacing them.</p>
+        <div class="dialog-actions">
+          <button onclick={playWithoutSync}>Play without syncing</button>
+          <button onclick={() => (conflict = null)}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -332,6 +495,111 @@
   }
   .small {
     font-size: 12px;
+  }
+  .playtime {
+    margin: -8px 0 20px;
+  }
+  .cloud {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    margin: 0;
+  }
+  .cloud .dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .cloud.loading .dot {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  .cloud.synced .dot,
+  .cloud.empty .dot {
+    background: var(--accent);
+  }
+  .cloud.missing .dot,
+  .cloud.conflict .dot,
+  .cloud.error .dot {
+    background: var(--danger);
+  }
+  .backups summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .backups[open] summary {
+    margin-bottom: 8px;
+  }
+  .backup {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+  }
+  .backup button {
+    flex-shrink: 0;
+  }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.6);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    z-index: 10;
+  }
+  .dialog {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    max-width: 620px;
+    width: 100%;
+    display: grid;
+    gap: 14px;
+    overflow-wrap: anywhere;
+  }
+  .dialog h2 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .dialog p {
+    margin: 0;
+  }
+  .sides {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .side {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    display: grid;
+    gap: 6px;
+    align-content: start;
+  }
+  .side h3 {
+    margin: 0;
+  }
+  .side button {
+    margin-top: 6px;
+    justify-self: start;
+  }
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
   .error {
     color: var(--danger);

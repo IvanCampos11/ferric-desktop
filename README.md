@@ -19,8 +19,13 @@ builds work, but only run native games.
 - **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
 - **Beta channel opt-in and rollback** to any older version. Picking an older
   version pins it.
-- **Play.** The setup command runs on first launch, playtime is tracked and reported,
-  and reports are queued while offline.
+- **Play.** The setup command runs on first launch. Playtime is reported per
+  session (queued while offline) and the game page shows the server's totals
+  across all your devices.
+- **Cloud saves** (when the server enables them). Saves sync before each launch
+  and upload after the game exits. If they changed on two devices, you pick
+  which to keep. Local saves are backed up before a cloud version replaces
+  them.
 - **Windows games on Linux.** A game with only a Windows build installs and plays
   like any other, through Proton. Ferric uses
   [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) when it's
@@ -80,6 +85,7 @@ src-tauri/src/
   uploads.rs       Admin uploads: folder scan, part layout, resumable sending
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
+  cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
   paths.rs         Validation for every server-supplied path
   fsutil.rs        Atomic JSON writes, positional writes, range hashing
@@ -107,6 +113,8 @@ then call it from a view.
 | Artwork cache | `<cache dir>/dev.ferric.desktop/artwork/` |
 | Wine/Proton prefixes (one per Windows game; holds its saves) | `<data dir>/dev.ferric.desktop/prefixes/<slug>-<hash>/pfx` |
 | Output of the last launch, per game | `<data dir>/dev.ferric.desktop/logs/<game folder>.log` |
+| Cloud save sync state (`synced_id`, fingerprint per game) | `<data dir>/dev.ferric.desktop/cloud_saves.json` |
+| Local saves backed up before a cloud restore (last 3 per game) | `<data dir>/dev.ferric.desktop/save-backups/<hash>/` |
 | Unfinished uploads started here (to resume) | `<data dir>/dev.ferric.desktop/uploads/` |
 | Extra Proton builds (optional) | `<data dir>/dev.ferric.desktop/compatibilitytools.d/` |
 | Client token | OS keychain, service `dev.ferric.desktop`, one entry per server URL |
@@ -146,6 +154,13 @@ then call it from a view.
   exited (`wineserver -w`), so a launcher that hands off to the real game still
   counts correctly. Stop kills the whole prefix (`wineserver -k`).
 - Uninstalling a Windows game keeps its prefix, because the saves live there.
+- Cloud saves are on when `/me` returns `"server": { "cloud_saves": true }`.
+  The last value is remembered, so it works offline too.
+- A save location that would take a whole folder like `{userprofile}` or
+  `{game}` (no file pattern) isn't synced: a restore replaces everything in a
+  location, and that's too much to touch.
+- Cloud sync covers the save locations for the installed build's platform. A
+  cloud save from another platform's build is never restored over local saves.
 - Games with Steam DRM won't run, because there's no Steam client.
 - To see which Proton builds Ferric finds on your machine:
   `cd src-tauri && cargo test detect_here -- --ignored --nocapture`.

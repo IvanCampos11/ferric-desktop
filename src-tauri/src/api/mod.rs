@@ -9,7 +9,10 @@ use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use url::Url;
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    fsutil,
+};
 pub use types::*;
 
 const USER_AGENT: &str = concat!("ferric-desktop/", env!("CARGO_PKG_VERSION"));
@@ -274,6 +277,71 @@ impl ApiClient {
 
     pub async fn upload_cancel(&self, id: &str) -> Result<()> {
         Self::no_content(self.authed(self.http.delete(self.endpoint(&["uploads", id])))?).await
+    }
+
+    // ---- Cloud saves ----
+
+    pub async fn saves(&self, game_id: &str) -> Result<SavesInfo> {
+        Self::json(self.authed(self.http.get(self.endpoint(&["games", game_id, "saves"])))?).await
+    }
+
+    /// Uploads a save zip. `201` (new) and `200` (identical to the cloud
+    /// version) both return the snapshot that is now the cloud version.
+    pub async fn upload_save(
+        &self,
+        game_id: &str,
+        platform: &str,
+        parent: Option<&str>,
+        force: bool,
+        zip: Vec<u8>,
+    ) -> Result<SaveSnapshot> {
+        let mut url = self.endpoint(&["games", game_id, "saves"]);
+        {
+            let mut q = url.query_pairs_mut();
+            q.append_pair("platform", platform);
+            if let Some(parent) = parent {
+                q.append_pair("parent", parent);
+            }
+            if force {
+                q.append_pair("force", "true");
+            }
+        }
+        let timeout = Duration::from_secs(120.max(zip.len() as u64 / (32 << 10)));
+        let rb = self
+            .authed(self.upload_http.post(url))?
+            .header("X-Ferric-Save-Sha256", fsutil::sha256_hex(&zip))
+            .header(reqwest::header::CONTENT_TYPE, "application/zip")
+            .body(zip)
+            .timeout(timeout);
+        Ok(check(rb.send().await?).await?.json().await?)
+    }
+
+    /// Downloads a snapshot's zip and checks it against `X-Ferric-Save-Sha256`.
+    pub async fn download_save(&self, snapshot_id: &str, max_bytes: u64) -> Result<Vec<u8>> {
+        let resp = check(
+            self.authed(self.upload_http.get(self.endpoint(&["saves", snapshot_id])))?
+                .timeout(Duration::from_secs(600))
+                .send()
+                .await?,
+        )
+        .await?;
+        let expected = resp
+            .headers()
+            .get("X-Ferric-Save-Sha256")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_ascii_lowercase);
+        if resp.content_length().is_some_and(|n| n > max_bytes) {
+            return Err(Error::invalid(
+                "The cloud save is larger than the server allows.",
+            ));
+        }
+        let bytes = resp.bytes().await?.to_vec();
+        if expected.is_some_and(|h| h != fsutil::sha256_hex(&bytes)) {
+            return Err(Error::Transient(
+                "the cloud save didn't match its hash".into(),
+            ));
+        }
+        Ok(bytes)
     }
 
     pub async fn report_playtime(&self, report: &PlaytimeReport) -> Result<()> {

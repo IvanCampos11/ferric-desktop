@@ -10,7 +10,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     api::{Game, Me, UploadTargets, Version},
-    compat,
+    cloudsaves, compat,
     downloads::{self, DownloadsView},
     error::{Error, Result},
     fsutil,
@@ -71,6 +71,8 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
     };
     match api.me().await {
         Ok(me) => {
+            let cloud = me.server.as_ref().is_some_and(|s| s.cloud_saves);
+            state.cloud.set_enabled(&state, cloud);
             tauri::async_runtime::spawn(async move {
                 use tauri::Manager;
                 launcher::flush_playtime(&app.state::<AppState>()).await;
@@ -355,11 +357,35 @@ pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> R
 
 // ---- Playing ----
 
+/// Syncs cloud saves (unless `skip_sync`), then starts the game. When local
+/// and cloud saves both changed, returns the conflict instead of launching;
+/// call `saves_resolve` and launch again.
 // `async` so it runs on the Tokio runtime: spawning a `tokio::process` child
 // from a sync command (the GTK main thread) panics and aborts the app.
 #[tauri::command]
-pub async fn launch_game(app: AppHandle, game_id: String) -> Result<()> {
-    launcher::launch(&app, &game_id)
+pub async fn launch_game(
+    app: AppHandle,
+    game_id: String,
+    skip_sync: Option<bool>,
+) -> Result<launcher::Launched> {
+    launcher::launch(&app, &game_id, !skip_sync.unwrap_or(false)).await
+}
+
+/// Cloud save status for the game page. Separate from `game_get` because it
+/// asks the server and hashes the save files; the page loads it afterwards.
+#[tauri::command]
+pub async fn saves_status(state: St<'_>, game_id: String) -> Result<cloudsaves::Status> {
+    Ok(cloudsaves::status(&state, &game_id).await)
+}
+
+#[tauri::command]
+pub async fn saves_restore(state: St<'_>, game_id: String, snapshot_id: String) -> Result<()> {
+    cloudsaves::restore_snapshot(&state, &game_id, &snapshot_id).await
+}
+
+#[tauri::command]
+pub async fn saves_resolve(state: St<'_>, game_id: String, keep: cloudsaves::Keep) -> Result<()> {
+    cloudsaves::resolve(&state, &game_id, keep).await
 }
 
 #[tauri::command]
@@ -592,7 +618,11 @@ fn prefix_root(state: &AppState, game: &Game, record: Option<&InstallRecord>) ->
 
 /// Which save entries apply and where their variables point: Windows builds
 /// running through Proton/Wine resolve Windows paths inside the prefix.
-fn save_context(state: &AppState, game: &Game, record: Option<&InstallRecord>) -> SaveContext {
+pub(crate) fn save_context(
+    state: &AppState,
+    game: &Game,
+    record: Option<&InstallRecord>,
+) -> SaveContext {
     let platform = library::installed_platform(record)
         .map(str::to_string)
         .or_else(|| {

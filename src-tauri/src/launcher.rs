@@ -23,7 +23,8 @@ use tokio::process::{Child, Command};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    api::{PlaytimeReport, Version},
+    api::{self, PlaytimeReport, Version},
+    cloudsaves,
     compat::{self, Runner},
     error::{Error, Result},
     fsutil,
@@ -170,14 +171,52 @@ impl Plan {
     }
 }
 
-pub fn launch(app: &AppHandle, game_id: &str) -> Result<()> {
+/// What `launch` did.
+#[derive(Debug, Serialize)]
+pub struct Launched {
+    /// Local and cloud saves both changed: nothing was started. The player
+    /// picks a side (`cloudsaves::resolve`) and launches again.
+    pub conflict: Option<cloudsaves::Conflict>,
+    /// Something worth telling the player (saves restored, sync skipped...).
+    pub notice: Option<String>,
+}
+
+/// Syncs cloud saves (when `sync`), then starts the game.
+pub async fn launch(app: &AppHandle, game_id: &str, sync: bool) -> Result<Launched> {
     let state = app.state::<AppState>();
+    check_can_launch(&state, game_id)?;
+    let mut notice = None;
+    if sync {
+        match cloudsaves::before_launch(&state, game_id).await? {
+            cloudsaves::Prepared::Conflict(c) => {
+                return Ok(Launched {
+                    conflict: Some(*c),
+                    notice: None,
+                })
+            }
+            cloudsaves::Prepared::Ready { notice: n } => notice = n,
+        }
+    }
+    // Things may have changed while syncing (a second click, a download).
+    check_can_launch(&state, game_id)?;
+    start(app, &state, game_id)?;
+    Ok(Launched {
+        conflict: None,
+        notice,
+    })
+}
+
+fn check_can_launch(state: &AppState, game_id: &str) -> Result<()> {
     if state.running.is_running(game_id) {
         return Err(Error::invalid("The game is already running."));
     }
     if state.downloads.state_of(game_id).is_some() {
         return Err(Error::invalid("Wait for the download to finish first."));
     }
+    Ok(())
+}
+
+fn start(app: &AppHandle, state: &AppState, game_id: &str) -> Result<()> {
     let record = state
         .installs
         .lock()
@@ -196,7 +235,7 @@ pub fn launch(app: &AppHandle, game_id: &str) -> Result<()> {
             Error::invalid("This version has no launch command. Ask your server admin to set one.")
         })?;
 
-    let plan = Plan::new(&state, &record, version)?;
+    let plan = Plan::new(state, &record, version)?;
     let game_cmd = plan.command(launch)?;
     let setup_cmd = match version
         .setup_command
@@ -260,21 +299,25 @@ async fn monitor(
                 .update(&game_id, |r| r.needs_setup = false)?;
             child = spawn(&mut game_cmd, "the game")?;
         }
+        // Fresh per session and kept with the report until the server has
+        // it, so retries never count a session twice.
+        let session_id = api::new_session_id();
         let started_at = Utc::now();
         let clock = Instant::now();
         plan.wait(&mut child, &stop).await?;
-        Ok(Some((started_at, clock.elapsed().as_secs())))
+        Ok(Some((session_id, started_at, clock.elapsed().as_secs())))
     }
     .await;
 
     state.running.0.lock().remove(&game_id);
     let _ = app.emit("library:changed", ());
     match result {
-        Ok(Some((started_at, secs))) => {
+        Ok(Some((session_id, started_at, secs))) => {
             let report = PlaytimeReport {
-                game_id,
+                game_id: game_id.clone(),
                 started_at: started_at.to_rfc3339_opts(SecondsFormat::Secs, true),
                 duration_seconds: secs.min(MAX_SESSION_SECS),
+                session_id,
             };
             report_playtime(&state, report).await;
         }
@@ -284,12 +327,14 @@ async fn monitor(
             let _ = app.emit(
                 "game:error",
                 GameError {
-                    game_id,
+                    game_id: game_id.clone(),
                     message: e.to_string(),
                 },
             );
         }
     }
+    // Also after a crash or Stop: the saves may still have changed.
+    cloudsaves::after_exit(&app, &game_id).await;
 }
 
 /// Waits for the process to exit, killing it if `stop` fires.
@@ -371,13 +416,13 @@ fn split_args(s: &str) -> Vec<String> {
     for c in s.chars() {
         match quote {
             Some(q) if c == q => quote = None,
-            Some(_) => word.get_or_insert_default().push(c),
+            Some(_) => word.get_or_insert_with(String::new).push(c),
             None if c == '"' || c == '\'' => {
                 quote = Some(c);
-                word.get_or_insert_default();
+                word.get_or_insert_with(String::new);
             }
             None if c.is_whitespace() => args.extend(word.take()),
-            None => word.get_or_insert_default().push(c),
+            None => word.get_or_insert_with(String::new).push(c),
         }
     }
     args.extend(word);
@@ -415,7 +460,7 @@ async fn report_playtime(state: &AppState, report: PlaytimeReport) {
     if let Ok(api) = state.api() {
         match api.report_playtime(&report).await {
             Ok(()) => return,
-            Err(e) if e.is_api("bad_request") => {
+            Err(e) if is_final(&e) => {
                 log::warn!("server rejected playtime report: {e}");
                 return;
             }
@@ -431,6 +476,17 @@ async fn report_playtime(state: &AppState, report: PlaytimeReport) {
     }
 }
 
+/// A `400` (invalid report) or `404` (the game is gone) won't change on retry.
+fn is_final(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::Api {
+            status: 400 | 404,
+            ..
+        }
+    )
+}
+
 /// Retries queued playtime reports (called when we're back online).
 pub async fn flush_playtime(state: &AppState) {
     let Ok(api) = state.api() else { return };
@@ -444,7 +500,7 @@ pub async fn flush_playtime(state: &AppState) {
     for report in pending {
         match api.report_playtime(&report).await {
             Ok(()) => {}
-            Err(e) if e.is_api("bad_request") => {
+            Err(e) if is_final(&e) => {
                 log::warn!("dropping rejected playtime report: {e}")
             }
             Err(_) => keep.push(report),

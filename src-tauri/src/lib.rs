@@ -3,6 +3,7 @@
 mod api;
 mod artwork;
 mod auth;
+mod cloudsaves;
 mod commands;
 mod compat;
 mod downloads;
@@ -59,6 +60,9 @@ pub fn run() {
             commands::downloads_get,
             commands::uninstall_game,
             commands::launch_game,
+            commands::saves_resolve,
+            commands::saves_status,
+            commands::saves_restore,
             commands::stop_game,
             commands::open_install_dir,
             commands::open_save_location,

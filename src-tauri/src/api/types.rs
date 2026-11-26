@@ -40,6 +40,9 @@ pub struct Game {
     pub save_locations: Vec<SaveLocation>,
     #[serde(default)]
     pub updated_at: Option<String>,
+    /// The signed-in user's playtime (zeros and `null` if never played).
+    #[serde(default)]
+    pub playtime: Option<Playtime>,
     /// Newest first.
     #[serde(default, deserialize_with = "null_default")]
     pub versions: Vec<Version>,
@@ -231,6 +234,23 @@ pub enum PairPoll {
 pub struct Me {
     pub client: Option<ClientInfo>,
     pub user: Option<UserInfo>,
+    #[serde(default)]
+    pub server: Option<ServerInfo>,
+}
+
+/// Server features this client can use.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerInfo {
+    pub cloud_saves: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playtime {
+    pub total_seconds: u64,
+    pub sessions: u64,
+    pub last_played_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -256,6 +276,49 @@ pub struct PlaytimeReport {
     pub game_id: String,
     pub started_at: String,
     pub duration_seconds: u64,
+    /// Makes retries safe: the server ignores a session it already has.
+    /// Reports queued by older versions get one when loaded.
+    #[serde(default = "new_session_id")]
+    pub session_id: String,
+}
+
+pub fn new_session_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+// ---- Cloud saves ----
+
+/// One uploaded zip of a player's saves for a game.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveSnapshot {
+    pub id: String,
+    #[serde(default)]
+    pub game_id: Option<String>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub platform: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavesInfo {
+    /// The newest snapshot: "the cloud version".
+    #[serde(default)]
+    pub cloud: Option<SaveSnapshot>,
+    #[serde(default, deserialize_with = "null_default")]
+    pub snapshots: Vec<SaveSnapshot>,
+    #[serde(default)]
+    pub max_snapshot_bytes: u64,
+    #[serde(default)]
+    pub keep: u32,
 }
 
 #[derive(Deserialize)]
