@@ -355,9 +355,15 @@ fn write_piece(
 /// Writes every file in a pack, makes them durable together, then journals
 /// them. Syncing per pack instead of per file matters: a pack can hold
 /// thousands of tiny files.
+///
+/// Files are closed as soon as they're written: keeping a whole pack's files
+/// open at once (times several writers) runs out of file descriptors under a
+/// 1024 limit, which AppImages and many desktops start with.
 fn write_pack(plan: &Plan, journal: &Journal, dir: &Path, p: usize, data: &[u8]) -> io::Result<()> {
-    let mut written = Vec::new();
-    for c in plan.pack_pieces(p) {
+    let pieces: Vec<ChunkRef> = plan.pack_pieces(p).collect();
+    // On Linux one open file is enough: `syncfs` flushes its whole filesystem.
+    let mut keep: Option<File> = None;
+    for &c in &pieces {
         let f = &plan.manifest.files[c.file];
         let start = f.pack.as_ref().map_or(0, |r| r.offset) as usize;
         // Packed files are always written whole, so create or truncate them.
@@ -367,32 +373,36 @@ fn write_pack(plan: &Plan, journal: &Journal, dir: &Path, p: usize, data: &[u8])
             .truncate(true)
             .open(dir.join(&plan.rel[c.file]))?;
         file.write_all(&data[start..start + f.size as usize])?;
-        written.push((c, file));
+        if cfg!(target_os = "linux") {
+            keep.get_or_insert(file);
+        } else {
+            file.sync_data()?;
+        }
     }
-    sync_all(written.iter().map(|(_, f)| f))?;
-    for (c, _) in written {
+    if let Some(file) = &keep {
+        sync_filesystem(file)?;
+    }
+    for c in pieces {
         journal.record(c, plan.hash(c))?;
     }
     Ok(())
 }
 
-/// Makes `files` durable. On Linux that's one `syncfs` for the filesystem they
-/// live on, which is far faster than an fsync per tiny file.
-fn sync_all<'a>(mut files: impl Iterator<Item = &'a File>) -> io::Result<()> {
+/// Makes every file written so far on `file`'s filesystem durable. On Linux
+/// that's one `syncfs`, far faster than an fsync per tiny file.
+fn sync_filesystem(file: &File) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     {
         use std::os::fd::AsRawFd;
-        match files.next() {
-            // SAFETY: the fd belongs to an open `File` borrowed for this call.
-            Some(f) if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 => {
-                Err(io::Error::last_os_error())
-            }
-            _ => Ok(()),
+        // SAFETY: the fd belongs to `file`, which is open for this call.
+        if unsafe { libc::syncfs(file.as_raw_fd()) } != 0 {
+            return Err(io::Error::last_os_error());
         }
+        Ok(())
     }
     #[cfg(not(target_os = "linux"))]
     {
-        files.try_for_each(File::sync_data)
+        file.sync_data()
     }
 }
 

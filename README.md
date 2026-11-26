@@ -45,6 +45,23 @@ builds work, but only run native games.
   `…/pfx/drive_c/users/steamuser/AppData/Roaming`), with Windows-style
   case-insensitive matching.
 
+## Installing on Arch / CachyOS
+
+A native package builds with `makepkg` from [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD):
+
+```sh
+cd packaging/arch
+makepkg -si            # packages this checkout, uncommitted changes included
+FERRIC_GIT=1 makepkg -si   # or the v$pkgver tag from GitHub (bump pkgver first)
+```
+
+It installs `/usr/bin/ferric-desktop`, a desktop entry and icons, and pulls in
+`webkit2gtk-4.1` and `xdg-desktop-portal`. Optional: your desktop's portal
+backend (`xdg-desktop-portal-kde` on Plasma), KWallet or GNOME Keyring for the
+sign-in token, and `umu-launcher` / `proton-ge-custom` for Windows games.
+Remove it with `sudo pacman -R ferric-desktop`; your data stays in
+`~/.local/share/dev.ferric.desktop`.
+
 ## Development
 
 Prerequisites: Rust (1.82+), Node 20+, and the

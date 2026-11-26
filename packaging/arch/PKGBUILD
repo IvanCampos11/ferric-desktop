@@ -1,0 +1,114 @@
+# Maintainer: Ivan Campos
+#
+# Native Arch / CachyOS package for the Ferric desktop client.
+#
+#   cd packaging/arch && makepkg -si
+#
+# By default this packages the checkout it sits in, uncommitted changes
+# included. To build a release from GitHub instead (e.g. for the AUR), tag it
+# as v$pkgver and run: FERRIC_GIT=1 makepkg -si
+
+pkgname=ferric-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Desktop client for the Ferric self-hosted game server'
+arch=('x86_64' 'aarch64')
+url='https://github.com/IvanCampos11/ferric-desktop'
+license=('AGPL-3.0-only')
+depends=(
+  'cairo'
+  'dbus'
+  'gcc-libs'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libsoup3'
+  'wayland'
+  'webkit2gtk-4.1'
+  # Folder pickers go through the desktop portal (native KDE/GNOME dialogs).
+  'xdg-desktop-portal'
+)
+makedepends=('cargo' 'git' 'nodejs' 'npm')
+optdepends=(
+  'xdg-desktop-portal-kde: native file dialogs on KDE Plasma'
+  'xdg-desktop-portal-gnome: native file dialogs on GNOME'
+  'xdg-desktop-portal-gtk: file dialogs on other desktops'
+  'kwallet: stores the sign-in token on KDE (Secret Service)'
+  'gnome-keyring: stores the sign-in token on other desktops (Secret Service)'
+  'umu-launcher: best way to run Windows games (Proton with protonfixes)'
+  'proton-ge-custom: preferred Proton build for Windows games'
+  'wine: fallback for Windows games when Proton is not installed'
+)
+# The release profile already uses Rust LTO and strips the binary.
+options=('!lto' '!debug')
+
+if [[ -n $FERRIC_GIT ]]; then
+  source=("$pkgname::git+$url.git#tag=v$pkgver")
+  sha256sums=('SKIP')
+else
+  source=()
+  sha256sums=()
+fi
+
+_appid=dev.ferric.desktop
+
+prepare() {
+  if [[ -z $FERRIC_GIT ]]; then
+    # Copy the working tree (tracked + new files, nothing git ignores).
+    local root
+    root=$(git -C "$startdir" rev-parse --show-toplevel)
+    rm -rf "$srcdir/$pkgname"
+    mkdir -p "$srcdir/$pkgname"
+    git -C "$root" ls-files -z --cached --others --exclude-standard |
+      while IFS= read -r -d '' f; do [[ -e $root/$f ]] && printf '%s\0' "$f"; done |
+      tar -C "$root" --null -T - -cf - | tar -C "$srcdir/$pkgname" -xf -
+  fi
+
+  cd "$srcdir/$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  npm ci --no-audit --no-fund
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$srcdir/$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="$srcdir/target"
+  # Builds the frontend, then the release binary; no .deb/.rpm/AppImage.
+  npm run tauri build -- --no-bundle -- --frozen
+}
+
+check() {
+  cd "$srcdir/$pkgname/src-tauri"
+  export RUSTUP_TOOLCHAIN=stable
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --frozen --release --lib
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+  install -Dm755 "$srcdir/target/release/ferric-desktop" "$pkgdir/usr/bin/ferric-desktop"
+
+  # Named after the app id, which is also its Wayland app_id, so the window
+  # gets the right icon in the taskbar.
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/$_appid.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Ferric
+GenericName=Game Library
+Comment=$pkgdesc
+Exec=ferric-desktop
+Icon=$_appid
+Terminal=false
+Categories=Game;
+Keywords=games;library;launcher;steam;proton;
+StartupWMClass=ferric-desktop
+DESKTOP
+
+  install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/$_appid.png"
+  install -Dm644 src-tauri/icons/64x64.png "$pkgdir/usr/share/icons/hicolor/64x64/apps/$_appid.png"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/$_appid.png"
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/$_appid.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

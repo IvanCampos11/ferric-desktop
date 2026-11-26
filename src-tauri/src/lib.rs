@@ -22,6 +22,7 @@ mod uploads;
 use tauri::Manager;
 
 pub fn run() {
+    raise_open_file_limit();
     tauri::Builder::default()
         // Must be first: a second launch just focuses the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -83,4 +84,27 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferric");
+}
+
+/// Raises the soft open-file limit to the hard limit. Desktops and AppImages
+/// often start apps at 1024, which parallel downloads of many small files and
+/// games launched from here (Proton especially) can run into.
+fn raise_open_file_limit() {
+    #[cfg(target_os = "linux")]
+    {
+        let mut lim = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: plain syscalls on a local struct.
+        unsafe {
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 && lim.rlim_cur < lim.rlim_max {
+                let wanted = libc::rlimit {
+                    rlim_cur: lim.rlim_max,
+                    rlim_max: lim.rlim_max,
+                };
+                libc::setrlimit(libc::RLIMIT_NOFILE, &wanted);
+            }
+        }
+    }
 }
