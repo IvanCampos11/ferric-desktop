@@ -52,6 +52,9 @@ const MEMORY_BUDGET: u64 = 768 << 20;
 const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Network retries per chunk. With Range resumption little is lost per retry.
 const MAX_NETWORK_RETRIES: u32 = 8;
+/// `503 storage_unavailable` retries: 30 s, 1, 2, 4, 5, 5 min (~17 min).
+const MAX_STORAGE_RETRIES: u32 = 6;
+
 /// Parallel disk writers. Concurrent I/O keeps SSDs and dm-crypt busy, and
 /// one writer's fsync doesn't hold up the others.
 const WRITERS: usize = 4;
@@ -199,6 +202,7 @@ impl Fetcher {
         let mut buf = Vec::with_capacity(self.len as usize);
         let mut hasher = Sha256::new();
         let mut network_failures = 0;
+        let mut storage_failures = 0;
         let mut hash_failures = 0;
         loop {
             match self.fetch_into(&mut buf, &mut hasher).await {
@@ -212,6 +216,21 @@ impl Fetcher {
                     hash_failures += 1;
                     if hash_failures > 1 {
                         return Err(Error::ManifestChanged);
+                    }
+                }
+                Err(e) if e.is_storage_unavailable() && storage_failures < MAX_STORAGE_RETRIES => {
+                    storage_failures += 1;
+                    let delay = crate::error::storage_backoff(storage_failures);
+                    log::warn!(
+                        "storage unavailable for {:?}; retrying in {delay:?}",
+                        self.unit
+                    );
+                    tokio::select! {
+                        _ = tokio::time::sleep(delay) => {}
+                        _ = self.cancel.cancelled() => {
+                            self.restart(&mut buf, &mut hasher);
+                            return Err(Error::Cancelled);
+                        }
                     }
                 }
                 Err(e) if e.is_retryable() && network_failures < MAX_NETWORK_RETRIES => {

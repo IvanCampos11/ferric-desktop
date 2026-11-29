@@ -86,6 +86,8 @@ interface EventMap {
   'game:error': { game_id: string; message: string };
   'uploads:progress': UploadProgress;
   'uploads:finished': UploadDone;
+  /** An upload being prepared got its id from the server. */
+  'uploads:changed': null;
 }
 
 export function on<K extends keyof EventMap>(

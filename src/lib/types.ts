@@ -14,7 +14,7 @@ export interface AppInfo {
 }
 
 export interface Me {
-  server: { cloud_saves: boolean } | null;
+  server: { version: string | null; cloud_saves: boolean; max_save_snapshot_bytes: number } | null;
   client: { id: string | null; name: string | null; platform: string | null } | null;
   user: {
     id: string | null;
@@ -243,8 +243,8 @@ export type SettingsPatch = Partial<
 // ---- Uploads (admins only) ----
 
 export interface UploadTargets {
-  part_size: number;
-  libraries: string[];
+  layout: { chunk_size: number; pack_threshold: number; pack_size: number };
+  libraries: { id: string; storage: string | null }[];
   games: {
     id: string;
     title: string | null;
@@ -280,7 +280,7 @@ export interface StartUploadRequest {
   version: UploadVersion;
 }
 
-export type UploadPhase = 'checking' | 'uploading' | 'finishing';
+export type UploadPhase = 'hashing' | 'checking' | 'uploading' | 'finishing';
 
 export interface UploadProgress {
   id: string;
@@ -295,10 +295,12 @@ export interface UploadView {
     id: string;
     game_folder: string | null;
     version_name: string | null;
+    storage: string | null;
     total_size: number;
-    part_count: number;
-    received_parts: number[];
-    received_bytes: number;
+    file_count: number;
+    blob_count: number;
+    /** Bytes the server still needs (what's already in its storage is skipped). */
+    missing_bytes: number;
     expires_at: string | null;
   };
   title: string | null;

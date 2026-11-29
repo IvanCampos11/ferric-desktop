@@ -35,10 +35,12 @@ builds work, but only run native games.
   (GE-Proton is preferred), with a default in Settings and a per-game override.
 - **Uploads (admins).** Admins get an Upload tab for sending a game version
   from this computer to the server, as a new game or a new version of an
-  existing one. Files go up as 16 MiB parts, three at a time, each with its
-  SHA-256. If the app closes or the connection drops, Resume sends only the
-  parts the server is missing. Resuming is refused if any local file changed
-  since the upload started.
+  existing one. The client builds the version's manifest exactly as the
+  server indexes folders, and the server answers with the chunks and packs
+  its storage doesn't already have, so a re-upload sends nothing and a patch
+  sends only what changed. Blobs go up three at a time. If the app closes or
+  the connection drops, Resume asks the server what's still missing.
+  Resuming is refused if any local file changed since the upload started.
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -99,7 +101,7 @@ src-tauri/src/
     journal.rs     Resume journal of verified chunks
     e2e_tests.rs   Engine tests against a mock server
   installs.rs      installs.json + install-folder ownership markers
-  uploads.rs       Admin uploads: folder scan, part layout, resumable sending
+  uploads.rs       Admin uploads: server-identical manifest, missing-blob sending, resume
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
@@ -189,6 +191,14 @@ then call it from a view.
   server's chunk endpoint supports `Range` requests (`206 Partial Content`).
   Otherwise the chunk starts over. Adding Range support on the server is
   worthwhile for large chunk sizes.
+- Chunk and pack requests may redirect to S3 (or other storage). The redirect
+  is followed without the `Authorization` header, `Range` resumes still work,
+  and an error from the storage (an expired link is a 403) is retried by
+  asking the server for a fresh link. `503 storage_unavailable` is retried
+  after 30 s, then 1, 2, 4 and 5 minutes.
+- To check that the upload manifest still matches the server's indexer, run
+  `cd src-tauri && FERRIC_BIN=/path/to/ferric cargo test matches_server_manifest -- --ignored --nocapture`
+  (add `FERRIC_DIR=<folder>` to compare a real game folder).
 - To measure download throughput on your own disk, run
   `cd src-tauri && cargo test --release bench_install -- --ignored --nocapture`
   (`BENCH_GB=8`, or `BENCH_FILE_KB=256` for many small files).

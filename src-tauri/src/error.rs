@@ -70,6 +70,12 @@ impl Error {
         }
     }
 
+    /// `503 storage_unavailable`: the server's storage (e.g. an S3 bucket)
+    /// is down for now. The API asks for a long backoff (30 s, then minutes).
+    pub fn is_storage_unavailable(&self) -> bool {
+        self.is_api("storage_unavailable")
+    }
+
     /// True when the server simply couldn't be reached (so we can work offline).
     pub fn is_offline(&self) -> bool {
         match self {
@@ -120,4 +126,10 @@ impl From<tokio::task::JoinError> for Error {
     fn from(e: tokio::task::JoinError) -> Self {
         Self::Internal(format!("background task failed: {e}"))
     }
+}
+
+/// Backoff for `503 storage_unavailable`, per the API docs: 30 s, 1, 2, 4,
+/// then 5 minutes.
+pub fn storage_backoff(attempt: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((30u64 << attempt.saturating_sub(1).min(4)).min(300))
 }

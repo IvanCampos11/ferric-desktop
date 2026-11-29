@@ -125,17 +125,20 @@ pub struct ManifestResponse {
     pub manifest: Manifest,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     /// 1 (no packs) or 2 (small files in packs).
     pub format: u32,
     pub chunk_size: u64,
+    /// Computed by the server; uploads may send any value.
+    #[serde(default)]
+    pub total_size: u64,
     pub files: Vec<ManifestFile>,
     #[serde(default, deserialize_with = "null_default")]
     pub packs: Vec<Pack>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ManifestFile {
     pub path: String,
     pub size: u64,
@@ -145,12 +148,12 @@ pub struct ManifestFile {
     #[serde(default, deserialize_with = "null_default")]
     pub chunks: Vec<String>,
     /// Set for small files delivered inside a pack.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pack: Option<PackRef>,
 }
 
 /// Where a packed file sits: which pack, at what offset, and its own hash.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PackRef {
     pub index: usize,
     pub offset: u64,
@@ -158,7 +161,7 @@ pub struct PackRef {
 }
 
 /// Several small files' contents, concatenated in `files` order.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pack {
     pub size: u64,
     pub sha256: String,
@@ -242,7 +245,10 @@ pub struct Me {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerInfo {
+    pub version: Option<String>,
     pub cloud_saves: bool,
+    /// Largest cloud save zip the server accepts (0 = not stated).
+    pub max_save_snapshot_bytes: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -368,11 +374,29 @@ mod tests {
 /// `GET /uploads/targets`: where a new version can go.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadTargets {
-    pub part_size: u64,
+    /// How the server cuts files into chunks and packs. Uploads must build
+    /// their manifest with it so identical files deduplicate.
+    pub layout: UploadLayout,
     #[serde(default, deserialize_with = "null_default")]
-    pub libraries: Vec<String>,
+    pub libraries: Vec<UploadLibrary>,
     #[serde(default, deserialize_with = "null_default")]
     pub games: Vec<UploadTargetGame>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadLayout {
+    pub chunk_size: u64,
+    /// Non-empty files smaller than this are packed (0 disables packing).
+    pub pack_threshold: u64,
+    pub pack_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadLibrary {
+    pub id: String,
+    /// Where its files live, e.g. `local` or an S3 bucket's name.
+    #[serde(default)]
+    pub storage: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -399,7 +423,7 @@ pub struct StartUpload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_game: Option<NewGame>,
     pub version: UploadVersion,
-    pub files: Vec<UploadFile>,
+    pub manifest: Manifest,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -421,13 +445,6 @@ pub struct UploadVersion {
     pub make_current: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct UploadFile {
-    pub path: String,
-    pub size: u64,
-    pub executable: bool,
-}
-
 /// An upload as the server sees it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UploadInfo {
@@ -440,19 +457,29 @@ pub struct UploadInfo {
     pub game_folder: Option<String>,
     #[serde(default)]
     pub version_name: Option<String>,
+    #[serde(default)]
+    pub storage: Option<String>,
+    #[serde(default)]
     pub total_size: u64,
-    pub part_size: u64,
-    pub part_count: u64,
     #[serde(default)]
     pub file_count: u64,
-    #[serde(default, deserialize_with = "null_default")]
-    pub received_parts: Vec<u64>,
     #[serde(default)]
-    pub received_bytes: u64,
+    pub blob_count: u64,
+    /// Chunks and packs the server doesn't have yet, by SHA-256.
+    #[serde(default, deserialize_with = "null_default")]
+    pub missing: Vec<MissingBlob>,
+    #[serde(default)]
+    pub missing_bytes: u64,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MissingBlob {
+    pub hash: String,
+    pub size: u64,
 }
 
 /// `GET /uploads` may be a bare list or wrapped.

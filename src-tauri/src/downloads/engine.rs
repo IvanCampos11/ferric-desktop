@@ -567,6 +567,7 @@ mod tests {
         Manifest {
             format: 1,
             chunk_size: 10,
+            total_size: 0,
             files,
             packs: vec![],
         }
@@ -588,6 +589,7 @@ mod tests {
         Manifest {
             format: 2,
             chunk_size: 10,
+            total_size: 0,
             files: vec![
                 file("big", 25, 3),
                 packed("s/a", 3, 0, 0),

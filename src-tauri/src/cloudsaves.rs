@@ -52,6 +52,8 @@ const MAX_UNPACKED: u64 = 4 << 30;
 pub struct CloudSaves {
     lock: tokio::sync::Mutex<()>,
     enabled: AtomicBool,
+    /// `server.max_save_snapshot_bytes` from `/me` (0 = unknown).
+    max_bytes: std::sync::atomic::AtomicU64,
 }
 
 /// `<data>/cloud_saves.json`
@@ -82,6 +84,7 @@ impl CloudSaves {
         Self {
             lock: Default::default(),
             enabled: AtomicBool::new(db.enabled),
+            max_bytes: Default::default(),
         }
     }
 
@@ -89,8 +92,13 @@ impl CloudSaves {
         self.enabled.load(Ordering::Relaxed)
     }
 
-    /// Records `server.cloud_saves` from `/me`.
-    pub fn set_enabled(&self, state: &AppState, enabled: bool) {
+    /// Records `server.cloud_saves` and `max_save_snapshot_bytes` from `/me`.
+    pub fn set_server(&self, state: &AppState, enabled: bool, max_bytes: u64) {
+        self.max_bytes.store(max_bytes, Ordering::Relaxed);
+        self.set_enabled(state, enabled);
+    }
+
+    fn set_enabled(&self, state: &AppState, enabled: bool) {
         if self.enabled.swap(enabled, Ordering::Relaxed) != enabled {
             let path = state.paths.cloud_saves();
             let mut db: SyncDb = fsutil::read_json_or_default(&path);
@@ -555,6 +563,14 @@ async fn upload(
         Ok((scan, zip))
     })
     .await?;
+    let max = state.cloud.max_bytes.load(Ordering::Relaxed);
+    if max > 0 && zip.len() as u64 > max {
+        return Err(Error::invalid(format!(
+            "The saves are {} MB, more than the server's limit of {} MB, so they weren't uploaded.",
+            zip.len() >> 20,
+            max >> 20
+        )));
+    }
     let mut attempt = 0;
     let snapshot = loop {
         attempt += 1;
@@ -648,6 +664,11 @@ pub async fn before_launch(state: &AppState, game_id: &str) -> Result<Prepared> 
     let info = match api.saves(game_id).await {
         Ok(i) => i,
         Err(Error::Unauthorized) => return Err(Error::Unauthorized),
+        Err(e) if e.is_storage_unavailable() => {
+            return ready(Some(
+                "The server's storage is unavailable right now, so saves weren't synced. They'll upload after you play once it's back.".into(),
+            ))
+        }
         Err(e) if e.is_offline() => {
             return ready(Some(
                 "Couldn't reach the server, so saves weren't synced. They'll upload after you play once it's back.".into(),

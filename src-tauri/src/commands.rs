@@ -71,8 +71,10 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
     };
     match api.me().await {
         Ok(me) => {
-            let cloud = me.server.as_ref().is_some_and(|s| s.cloud_saves);
-            state.cloud.set_enabled(&state, cloud);
+            let server = me.server.clone().unwrap_or_default();
+            state
+                .cloud
+                .set_server(&state, server.cloud_saves, server.max_save_snapshot_bytes);
             tauri::async_runtime::spawn(async move {
                 use tauri::Manager;
                 launcher::flush_playtime(&app.state::<AppState>()).await;

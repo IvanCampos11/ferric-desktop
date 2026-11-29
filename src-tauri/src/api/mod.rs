@@ -185,12 +185,35 @@ impl ApiClient {
         self.download(url, from).await
     }
 
+    /// Chunk and pack downloads. The server may redirect (`302`) to its
+    /// storage, e.g. a pre-signed S3 URL. reqwest follows it and drops the
+    /// `Authorization` header for the other host, as the API requires; the
+    /// `Range` header is kept, and S3 honours it.
     async fn download(&self, url: Url, from: Option<u64>) -> Result<Response> {
         let mut req = self.authed(self.http.get(url))?;
         if let Some(from) = from {
             req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
         }
-        check(req.send().await?).await
+        let resp = req.send().await?;
+        let status = resp.status();
+        if !status.is_success() && !self.same_origin(resp.url()) {
+            // The storage refused (an expired signature is a 403) or failed.
+            // Asking the server again gets a freshly signed link.
+            if status == StatusCode::RANGE_NOT_SATISFIABLE {
+                return check(resp).await;
+            }
+            return Err(Error::Transient(format!(
+                "storage answered {}",
+                status.as_u16()
+            )));
+        }
+        check(resp).await
+    }
+
+    fn same_origin(&self, url: &Url) -> bool {
+        url.scheme() == self.server.scheme()
+            && url.host_str() == self.server.host_str()
+            && url.port_or_known_default() == self.server.port_or_known_default()
     }
 
     /// Fetches server-relative artwork (`/assets/...`). Callers validate `path`.
@@ -219,7 +242,8 @@ impl ApiClient {
     }
 
     pub async fn upload_start(&self, body: &StartUpload) -> Result<UploadInfo> {
-        // The file list can be large (up to 128 MiB for a million files).
+        // The manifest can be large (up to 256 MiB for a million files), and
+        // the server compares every blob against its storage before answering.
         let rb = self.authed(self.upload_http.post(self.endpoint(&["uploads"])))?;
         let resp = check(
             rb.json(body)
@@ -241,23 +265,16 @@ impl ApiClient {
         Self::json(self.authed(self.http.get(self.endpoint(&["uploads", id])))?).await
     }
 
-    /// Sends one part. The server checks its length and hash before writing.
-    pub async fn upload_part(
-        &self,
-        id: &str,
-        part: u64,
-        sha256: &str,
-        data: Vec<u8>,
-    ) -> Result<()> {
-        // Generous: at least 2 minutes, or 32 KiB/s for the whole part.
+    /// Sends one chunk or pack. The server checks it against its hash (and
+    /// each packed file against its own) before storing it.
+    pub async fn upload_blob(&self, id: &str, sha256: &str, data: Vec<u8>) -> Result<()> {
+        // Generous: at least 2 minutes, or 32 KiB/s for the whole blob.
         let timeout = Duration::from_secs(120.max(data.len() as u64 / (32 << 10)));
-        let part = part.to_string();
         let rb = self
             .authed(
                 self.upload_http
-                    .put(self.endpoint(&["uploads", id, "parts", &part])),
+                    .put(self.endpoint(&["uploads", id, "blobs", sha256])),
             )?
-            .header("X-Ferric-Part-Sha256", sha256)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
             .body(data)
             .timeout(timeout);

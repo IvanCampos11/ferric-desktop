@@ -89,6 +89,9 @@ impl Progress {
         self.done.fetch_add(n, Ordering::Relaxed);
     }
 
+    // `fetch_update` is deprecated in newer Rust in favour of `try_update`,
+    // which doesn't exist in our minimum version (1.82).
+    #[allow(deprecated)]
     pub fn sub(&self, n: u64) {
         let _ = self
             .done

@@ -43,7 +43,7 @@
     attempt(ipc.uploadTargets).then((t) => {
       if (!t) return;
       targets = t;
-      library = t.libraries[0] ?? '';
+      library = t.libraries[0]?.id ?? '';
       if (t.games.length === 0) mode = 'new';
     });
   });
@@ -107,7 +107,7 @@
     );
     starting = false;
     if (id) {
-      toast('Upload started');
+      toast('Reading the files. Only what the server doesn\'t already have gets uploaded.');
       scan = null;
       versionName = '';
       setup = '';
@@ -118,14 +118,18 @@
 
   function progressOf(u: UploadView) {
     const live = app.uploads[u.info.id] ?? u.progress;
-    return {
-      live,
-      sent: live?.sent_bytes ?? u.info.received_bytes,
-      total: live?.total_bytes ?? u.info.total_size,
-    };
+    // Paused: how much of the whole version the server already has.
+    const sent = live ? live.sent_bytes : u.info.total_size - u.info.missing_bytes;
+    const total = live ? live.total_bytes : u.info.total_size;
+    return { live, sent, total };
   }
 
-  const phaseLabel = { checking: 'Checking files', uploading: 'Uploading', finishing: 'Moving into the library' };
+  const phaseLabel = {
+    hashing: 'Reading files',
+    checking: 'Comparing with the server',
+    uploading: 'Uploading',
+    finishing: 'Finishing',
+  };
 </script>
 
 <div class="page">
@@ -143,7 +147,7 @@
             <span class="muted">{u.info.version_name}</span>
           </div>
           <div class="buttons">
-            {#if p.live}
+            {#if p.live && u.info.id !== 'preparing'}
               <button onclick={() => act(() => ipc.uploadPause(u.info.id))}>Pause</button>
             {:else if u.resumable}
               <button class="primary" onclick={() => act(() => ipc.uploadResume(u.info.id))}>Resume</button>
@@ -161,11 +165,20 @@
             {#if p.live}{phaseLabel[p.live.phase]}{:else if u.resumable}Paused{:else}Started on another computer: it can only be cancelled here{/if}
           </span>
           <span>
-            {bytes(p.sent)} / {bytes(p.total)}
-            {#if p.live?.phase === 'uploading' && p.live.bytes_per_sec > 0} · {bytes(p.live.bytes_per_sec)}/s · {eta(p.total - p.sent, p.live.bytes_per_sec)}{/if}
+            {#if p.live?.phase === 'checking' || p.live?.phase === 'finishing'}
+              {bytes(u.info.total_size)}
+            {:else if p.live?.phase === 'uploading'}
+              {bytes(p.sent)} / {bytes(p.total)} to send
+            {:else}
+              {bytes(p.sent)} / {bytes(p.total)}{p.live ? '' : ' on the server'}
+            {/if}
+            {#if (p.live?.phase === 'uploading' || p.live?.phase === 'hashing') && p.live.bytes_per_sec > 0} · {bytes(p.live.bytes_per_sec)}/s · {eta(p.total - p.sent, p.live.bytes_per_sec)}{/if}
           </span>
         </div>
-        <ProgressBar value={percent(p.sent, p.total)} />
+        <ProgressBar value={p.live?.phase === 'finishing' ? 100 : percent(p.sent, p.total)} />
+        {#if p.live?.phase === 'uploading' && u.info.total_size > p.total}
+          <p class="muted small">{bytes(u.info.total_size - p.total)} of {bytes(u.info.total_size)} is already on the server and is skipped.</p>
+        {/if}
         {#if u.source_dir}<code class="muted small">{u.source_dir}</code>{/if}
       </div>
     {/each}
@@ -225,7 +238,7 @@
           <label class="field">
             <div>Library</div>
             <select bind:value={library}>
-              {#each targets.libraries as l}<option value={l}>{l}</option>{/each}
+              {#each targets.libraries as l (l.id)}<option value={l.id}>{l.id}{l.storage ? ` (${l.storage})` : ''}</option>{/each}
             </select>
           </label>
         {/if}

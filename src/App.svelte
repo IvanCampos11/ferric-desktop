@@ -31,10 +31,15 @@
       }),
       on('game:error', (e) => toast(e.message, true)),
       on('uploads:progress', (p) => (app.uploads[p.id] = p)),
+      on('uploads:changed', () => {
+        delete app.uploads.preparing;
+        app.uploadTick++;
+      }),
       on('uploads:finished', (u) => {
         delete app.uploads[u.id];
+        delete app.uploads.preparing;
         app.uploadTick++;
-        if (u.ok) toast(`${u.title} ${u.version_name} uploaded. It appears in the library once the server has indexed it.`);
+        if (u.ok) toast(`${u.title} ${u.version_name} uploaded. It's ready to download.`);
         else if (u.error) toast(`Upload of ${u.title} ${u.version_name}: ${u.error}`, true);
       }),
     ];

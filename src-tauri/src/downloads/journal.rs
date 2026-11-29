@@ -110,6 +110,7 @@ mod tests {
         Manifest {
             format: 1,
             chunk_size: 4,
+            total_size: 0,
             files: vec![ManifestFile {
                 path: "a".into(),
                 size: 4 * hashes.len() as u64,
