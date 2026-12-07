@@ -137,32 +137,31 @@
   <div class="page muted">Loading…</div>
 {:else}
   <div class="page">
-    <button class="link back" onclick={() => (app.view = 'library')}>← Library</button>
-
     <div class="banner" style={banner ? `background-image: url('${banner}')` : ''}>
       <h1>{title}</h1>
     </div>
 
+    <div class="actionbar">
     <section class="actions">
       {#if entry.status === 'running'}
-        <button class="primary big" onclick={() => run(() => ipc.stop(gameId))}>Stop</button>
+        <button class="play big" onclick={() => run(() => ipc.stop(gameId))}>Stop</button>
         <span class="muted">Playing now</span>
       {:else if entry.status === 'installed'}
-        <button class="primary big" disabled={busy || launching} onclick={() => play()}>
+        <button class="play big" disabled={busy || launching} onclick={() => play()}>
           {launching ? 'Syncing saves…' : 'Play'}
         </button>
       {:else if entry.status === 'update_available'}
-        <button class="primary big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
+        <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
           Update to {entry.target?.name ?? 'latest'}
         </button>
         <button disabled={busy || launching} onclick={() => play()}>Play anyway</button>
       {:else if entry.status === 'not_installed'}
-        <button class="primary big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
+        <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
           Install{entry.target ? ` · ${bytes(entry.target.total_size)}` : ''}
         </button>
         {#if entry.compat}<span class="muted">Windows version · runs with Proton</span>{/if}
       {:else if entry.status === 'interrupted'}
-        <button class="primary big" disabled={busy} onclick={() => run(() => ipc.install(gameId, entry.installed?.pending_target?.id ?? null))}>
+        <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId, entry.installed?.pending_target?.id ?? null))}>
           Resume
         </button>
         <span class="muted">The last download was interrupted.</span>
@@ -188,12 +187,18 @@
       {/if}
     </section>
 
-    {#if game.playtime && game.playtime.total_seconds > 0}
-      <p class="playtime muted">
-        Played {duration(game.playtime.total_seconds)}
-        {#if game.playtime.last_played_at} · last played {ago(game.playtime.last_played_at)}{/if}
-      </p>
-    {/if}
+    <dl class="stats">
+      {#if game.playtime?.last_played_at}
+        <div><dt>Last played</dt><dd>{ago(game.playtime.last_played_at)}</dd></div>
+      {/if}
+      <div><dt>Play time</dt><dd>{game.playtime && game.playtime.total_seconds > 0 ? duration(game.playtime.total_seconds) : 'Never played'}</dd></div>
+      {#if installedVersion}
+        <div><dt>Version</dt><dd>{installedVersion.name ?? installedVersion.id}</dd></div>
+      {:else if entry.target}
+        <div><dt>Size</dt><dd>{bytes(entry.target.total_size)}</dd></div>
+      {/if}
+    </dl>
+    </div>
 
     <div class="columns">
       <div class="main">
@@ -375,18 +380,14 @@
 {/if}
 
 <style>
-  .back {
-    margin-bottom: 16px;
-  }
+  /* Full-width hero across the top of the pane. */
   .banner {
-    aspect-ratio: 31 / 10;
-    max-height: 300px;
-    width: 100%;
-    border-radius: 12px;
-    background: linear-gradient(135deg, var(--surface-2), var(--surface)) center / cover;
+    margin: -28px -32px 0;
+    height: clamp(180px, 34vh, 340px);
+    background: linear-gradient(135deg, var(--surface-3), var(--surface)) center / cover;
     display: flex;
     align-items: flex-end;
-    padding: 24px;
+    padding: 28px 32px;
     position: relative;
     overflow: hidden;
   }
@@ -394,24 +395,61 @@
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(transparent 50%, rgb(0 0 0 / 0.7));
+    background: linear-gradient(rgb(14 20 29 / 0) 35%, rgb(14 20 29 / 0.92));
   }
   .banner h1 {
     position: relative;
     z-index: 1;
-    font-size: 30px;
-    text-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
+    font-size: 34px;
+    font-weight: 700;
+    text-shadow: 0 2px 10px rgb(0 0 0 / 0.7);
+  }
+  /* The action bar under the hero: big button on the left, stats on the right. */
+  .actionbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    margin: 0 -32px 28px;
+    padding: 16px 32px;
+    background: linear-gradient(180deg, rgb(29 42 59 / 0.95), rgb(22 32 46 / 0.95));
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
   }
   .actions {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 20px 0 28px;
-    min-height: 44px;
+    min-height: 48px;
+    flex: 1 1 320px;
+    min-width: 0;
   }
   .big {
-    padding: 11px 28px;
-    font-size: 15px;
+    padding: 12px 34px;
+    font-size: 16px;
+    text-transform: uppercase;
+  }
+  .stats {
+    display: flex;
+    gap: 28px;
+    margin: 0;
+  }
+  .stats div {
+    display: grid;
+    gap: 2px;
+  }
+  .stats dt {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .stats dd {
+    margin: 0;
+    font-weight: 600;
+    white-space: nowrap;
   }
   .progress {
     flex: 1;
@@ -462,12 +500,19 @@
   }
   .box {
     min-width: 0;
-    background: var(--surface);
+    background: rgb(22 32 46 / 0.8);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 16px;
     display: grid;
     gap: 10px;
+  }
+  .box h3 {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .buttons {
     display: flex;
@@ -496,9 +541,6 @@
   .small {
     font-size: 12px;
   }
-  .playtime {
-    margin: -8px 0 20px;
-  }
   .cloud {
     display: flex;
     gap: 8px;
@@ -522,7 +564,7 @@
   }
   .cloud.synced .dot,
   .cloud.empty .dot {
-    background: var(--accent);
+    background: var(--ok);
   }
   .cloud.missing .dot,
   .cloud.conflict .dot,
