@@ -63,7 +63,8 @@ jobs:
         include:
           # Older Ubuntu = older glibc, so the packages run on more distros.
           - { name: Linux, os: ubuntu-22.04, bundles: "deb,rpm,appimage" }
-          # NSIS installer only: the MSI (WiX) format rejects -rc versions.
+          # NSIS installer always; stable releases also get an MSI (WiX rejects
+          # -rc versions, so pre-releases skip it).
           - { name: Windows, os: windows-latest, bundles: "nsis" }
     steps:
       - uses: actions/checkout@v7
@@ -84,12 +85,19 @@ jobs:
           py=$(command -v python3 || command -v python)
           "$py" .github/scripts/set_version.py "$GITHUB_REF_NAME" package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
       - run: npm ci
-      - run: npx tauri build --bundles ${{ matrix.bundles }}
+      - name: Build installers
+        shell: bash
+        run: |
+          bundles="${{ matrix.bundles }}"
+          if [ "${{ runner.os }}" = Windows ] && [ "${{ needs.meta.outputs.prerelease }}" = false ]; then
+            bundles="$bundles,msi"
+          fi
+          npx tauri build --bundles "$bundles"
       - name: Collect installers
         shell: bash
         run: |
           mkdir dist-release
-          find src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*-setup.exe' \) \
+          find src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.msi' \) \
             -exec cp {} dist-release/ \;
           ls -la dist-release
           [ -n "$(ls dist-release)" ]
