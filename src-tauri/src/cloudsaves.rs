@@ -413,10 +413,17 @@ fn restore(zip_bytes: &[u8], platform: &str, locs: &[Location]) -> Result<()> {
     let mut unpacked = 0u64;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(zip_error)?;
-        if f.is_dir() || f.name() == MANIFEST {
+        let name = f.name().map_err(zip_error)?.into_owned();
+        if f.is_dir() || name == MANIFEST {
             continue;
         }
-        let name = f.name().to_string();
+        // Saves are plain files. Links, encrypted entries or anything else
+        // could only come from a tampered archive, so refuse the whole thing.
+        if f.is_symlink() || f.encrypted() || !f.is_file() {
+            return Err(Error::invalid(
+                "The cloud save holds links or other entries that aren't plain files.",
+            ));
+        }
         let Some((index, rel)) = name
             .strip_prefix("locations/")
             .and_then(|r| r.split_once('/'))
@@ -789,8 +796,13 @@ fn saves_gone(sync: &GameSync, local: &Scan) -> bool {
 /// True when a snapshot zip holds no save files (only the manifest).
 fn zip_is_empty(zip_bytes: &[u8]) -> Result<bool> {
     let zip = zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(zip_error)?;
-    let empty = zip.file_names().all(|n| n == MANIFEST || n.ends_with('/'));
-    Ok(empty)
+    for name in zip.file_names() {
+        let name = name.map_err(zip_error)?;
+        if name != MANIFEST && !name.ends_with('/') {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 async fn conflict(
@@ -1181,6 +1193,28 @@ mod tests {
         let bytes = zip.finish().unwrap().into_inner();
         assert!(restore(&bytes, "linux", &locs).is_err());
         assert!(!dir.path().join("games/evil").exists());
+    }
+
+    #[test]
+    fn refuses_symlink_entries() {
+        use zip::{write::SimpleFileOptions, ZipWriter};
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("games/x");
+        let g = game(serde_json::json!([{ "platform": "linux", "path": "{game}/Saves" }]));
+        let locs = locations(&g, &ctx(&install));
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = SimpleFileOptions::default();
+        zip.start_file(MANIFEST, opts).unwrap();
+        zip.write_all(
+            br#"{"format":1,"game_id":"g","platform":"linux","locations":[{"index":0,"path":"{game}/Saves"}],"created_at":""}"#,
+        )
+        .unwrap();
+        zip.add_symlink("locations/0/link", "/etc/passwd", opts)
+            .unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        assert!(restore(&bytes, "linux", &locs).is_err());
+        assert!(!install.join("Saves/link").exists());
+        assert!(fs::symlink_metadata(install.join("Saves/link")).is_err());
     }
 
     #[test]

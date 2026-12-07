@@ -47,6 +47,35 @@ builds work, but only run native games.
   `…/pfx/drive_c/users/steamuser/AppData/Roaming`), with Windows-style
   case-insensitive matching.
 
+## Download
+
+Installers are attached to every [release](https://github.com/IvanCampos11/ferric-desktop/releases):
+the newest stable one is marked **Latest**; pre-releases (`-rc.N`) are test builds.
+
+| System | File |
+| --- | --- |
+| Windows 10 / 11 (64-bit) | `Ferric_<version>_x64-setup.exe` (stable releases also have an `.msi`) |
+| Debian / Ubuntu | `Ferric_<version>_amd64.deb` |
+| Fedora / openSUSE | `Ferric-<version>-1.x86_64.rpm` |
+| Any Linux | `Ferric_<version>_amd64.AppImage` |
+| Arch / CachyOS | build the package below |
+
+Check a download with `sha256sum -c SHA256SUMS` (or `Get-FileHash` on Windows).
+
+### Installing on Windows
+
+1. Download `Ferric_<version>_x64-setup.exe` from the release and run it. It
+   installs for your user only, so it doesn't need administrator rights.
+2. The installer isn't code-signed yet, so Windows SmartScreen may say
+   *"Windows protected your PC"*. Click **More info → Run anyway**.
+3. Ferric needs Microsoft Edge WebView2, which Windows 10 and 11 already have;
+   the installer fetches it if it's missing.
+4. Start **Ferric** from the Start menu and pair it with your server.
+
+On Windows, Ferric runs games that have a Windows build. Updates: install the
+newer release over the old one; your library and settings are kept.
+Uninstall from **Settings → Apps**.
+
 ## Installing on Arch / CachyOS
 
 A native package builds with `makepkg` from [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD):

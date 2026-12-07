@@ -1,0 +1,142 @@
+name: Release
+
+# Builds and publishes a release for every version tag:
+#   vX.Y.Z        (from main) -> stable release
+#   vX.Y.Z-rc.N   (from dev)  -> pre-release
+# Auto Tag Release starts this with workflow_dispatch on the new tag; pushing
+# a tag by hand starts it too.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config rpm
+
+jobs:
+  meta:
+    name: Check tag
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: meta
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow on a tag (vX.Y.Z or vX.Y.Z-rc.N), not a branch."; exit 1
+          fi
+          commit="$(git rev-list -n 1 "$tag")"
+          git fetch -q origin main dev --no-tags
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            branch=main; prerelease=false
+          elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            branch=dev; prerelease=true
+          else
+            echo "::error::Tag $tag is not vX.Y.Z or vX.Y.Z-rc.N"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" "origin/$branch" \
+             && ! { [ "$prerelease" = true ] && git merge-base --is-ancestor "$commit" origin/main; }; then
+            echo "::error::$tag must point to a commit on $branch."; exit 1
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Older Ubuntu = older glibc, so the packages run on more distros.
+          - { name: Linux, os: ubuntu-22.04, bundles: "deb,rpm,appimage" }
+          # NSIS installer always; stable releases also get an MSI (WiX rejects
+          # -rc versions, so pre-releases skip it).
+          - { name: Windows, os: windows-latest, bundles: "nsis" }
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_DEPS
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.name }}
+      - name: Stamp version
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          "$py" .github/scripts/set_version.py "$GITHUB_REF_NAME" package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
+      - run: npm ci
+      - name: Build installers
+        shell: bash
+        run: |
+          bundles="${{ matrix.bundles }}"
+          if [ "${{ runner.os }}" = Windows ] && [ "${{ needs.meta.outputs.prerelease }}" = false ]; then
+            bundles="$bundles,msi"
+          fi
+          npx tauri build --bundles "$bundles"
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir dist-release
+          find src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.msi' \) \
+            -exec cp {} dist-release/ \;
+          ls -la dist-release
+          [ -n "$(ls dist-release)" ]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Write release notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --tags --force
+          python3 .github/scripts/release_notes.py --repo "${{ github.repository }}" --tag "${{ github.ref_name }}" > notes.md
+          cat notes.md
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Ferric Desktop ${{ github.ref_name }}
+          body_path: notes.md
+          prerelease: ${{ needs.meta.outputs.prerelease }}
+          make_latest: ${{ needs.meta.outputs.prerelease == 'false' }}
+          files: dist/*
