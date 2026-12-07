@@ -5,7 +5,7 @@
   import Toasts from './components/Toasts.svelte';
   import Pair from './views/Pair.svelte';
   import Library from './views/Library.svelte';
-  import GameDetail from './views/GameDetail.svelte';
+  import { bytes, eta, percent, phaseLabel } from './lib/format';
   import Downloads from './views/Downloads.svelte';
   import Settings from './views/Settings.svelte';
   import Uploads from './views/Uploads.svelte';
@@ -75,8 +75,8 @@
   <Pair onpaired={loadSession} serverUrl={app.session?.server_url ?? ''} />
 {:else}
   <div class="shell">
-    <aside>
-      <div class="brand">Ferric</div>
+    <header class="topbar">
+      <div class="brand">FERRIC</div>
       <nav>
         {#each nav as item}
           <button
@@ -85,24 +85,21 @@
           >
             {item.label}
             {#if (item.view === 'downloads' && app.download) || (item.view === 'uploads' && Object.keys(app.uploads).length)}
-              <span class="badge">●</span>
+              <span class="badge" aria-label="active">●</span>
             {/if}
           </button>
         {/each}
       </nav>
-      <div class="who">
+      <div class="who" title={app.session.server_url}>
         {#if app.session.offline}
           <span class="offline">Offline</span>
         {/if}
-        {#if userName}<div>{userName}</div>{/if}
-        <div class="muted small">{app.session.server_url}</div>
+        {#if userName}<span class="avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span><span class="name">{userName}</span>{/if}
       </div>
-    </aside>
+    </header>
     <main>
-      {#if app.view === 'library'}
+      {#if app.view === 'library' || app.view === 'game'}
         <Library />
-      {:else if app.view === 'game' && app.gameId}
-        {#key app.gameId}<GameDetail gameId={app.gameId} />{/key}
       {:else if app.view === 'downloads'}
         <Downloads />
       {:else if app.view === 'uploads'}
@@ -111,6 +108,17 @@
         <Settings />
       {/if}
     </main>
+    {#if app.download && app.view !== 'downloads'}
+      {@const dl = app.download}
+      <button class="dlbar" onclick={() => (app.view = 'downloads')} title="Open Downloads">
+        <span class="dl-title">{phaseLabel(dl.phase)} {dl.title}</span>
+        <span class="dl-track"><span style="width: {percent(dl.done_bytes, dl.total_bytes)}%"></span></span>
+        <span class="muted dl-meta">
+          {Math.floor(percent(dl.done_bytes, dl.total_bytes))}%
+          {#if dl.phase === 'downloading' && dl.bytes_per_sec > 0} · {bytes(dl.bytes_per_sec)}/s · {eta(dl.total_bytes - dl.done_bytes, dl.bytes_per_sec)}{/if}
+        </span>
+      </button>
+    {/if}
   </div>
 {/if}
 
@@ -124,57 +132,80 @@
   }
   .shell {
     display: grid;
-    grid-template-columns: 200px 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100vh;
   }
-  aside {
-    background: var(--surface);
-    border-right: 1px solid var(--border);
+  .topbar {
     display: flex;
-    flex-direction: column;
-    padding: 20px 12px;
-    gap: 20px;
+    align-items: center;
+    gap: 28px;
+    padding: 0 20px;
+    height: 56px;
+    background: linear-gradient(180deg, #1a2638, var(--surface));
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
+    z-index: 2;
   }
   .brand {
-    font-weight: 700;
+    font-weight: 800;
     font-size: 18px;
+    letter-spacing: 0.16em;
     color: var(--accent);
-    padding: 0 10px;
   }
   nav {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    gap: 4px;
+    height: 100%;
   }
   nav button {
     background: none;
     border: none;
-    text-align: left;
-    padding: 9px 10px;
+    border-radius: 0;
+    border-bottom: 3px solid transparent;
+    padding: 0 14px;
+    height: 100%;
     color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
   }
-  nav button:hover {
+  nav button:hover:not(:disabled) {
     color: var(--text);
-    background: var(--surface-2);
+    border-color: transparent;
+    border-bottom-color: var(--surface-3);
   }
   nav button.active {
     color: var(--text);
-    background: var(--surface-2);
+    border-bottom-color: var(--primary-hover);
   }
   .badge {
-    color: var(--accent);
+    color: var(--play-hover);
     font-size: 10px;
   }
   .who {
-    margin-top: auto;
-    padding: 0 10px;
-    display: grid;
-    gap: 4px;
-    overflow: hidden;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
   }
-  .small {
-    font-size: 12px;
+  .avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), #b9512a);
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .name {
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -182,9 +213,50 @@
   .offline {
     color: var(--danger);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
   }
   main {
     overflow: hidden;
+    min-height: 0;
+  }
+  /* Slim download status along the bottom while something is downloading. */
+  .dlbar {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(120px, 1fr) auto;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 20px;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--surface);
+    text-align: left;
+    font-size: 13px;
+  }
+  .dlbar:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: var(--border);
+  }
+  .dl-title {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dl-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .dl-track span {
+    display: block;
+    height: 100%;
+    background: var(--primary-hover);
+  }
+  .dl-meta {
+    white-space: nowrap;
   }
 </style>

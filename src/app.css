@@ -1,15 +1,23 @@
 :root {
-  --bg: #121318;
-  --surface: #1b1d24;
-  --surface-2: #252832;
-  --border: #2f333f;
-  --text: #e9eaee;
-  --muted: #9a9fad;
+  /* Cool slate-blue surfaces, a blue for everyday actions, green for Play,
+     and Ferric's rust as the brand/focus accent. */
+  --bg: #0e141d;
+  --bg-2: #121b27;
+  --surface: #16202e;
+  --surface-2: #1d2a3b;
+  --surface-3: #25354a;
+  --border: #2a3a4f;
+  --text: #e4ebf3;
+  --muted: #8d9db1;
+  --primary: #3a7fc4;
+  --primary-hover: #4a91d8;
+  --play: #4ba35a;
+  --play-hover: #59b869;
   --accent: #e8743b;
   --accent-hover: #f08a55;
   --ok: #4cb782;
   --danger: #e5534b;
-  --radius: 8px;
+  --radius: 6px;
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
   font-size: 14px;
@@ -23,7 +31,7 @@
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: linear-gradient(180deg, var(--bg-2), var(--bg)) fixed;
   overflow: hidden;
   user-select: none;
 }
@@ -61,15 +69,29 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+/* The one big action on a game page. */
+button.play {
+  background: linear-gradient(180deg, var(--play-hover), var(--play));
+  border-color: var(--play);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+button.play:hover:not(:disabled) {
+  background: var(--play-hover);
+  border-color: var(--play-hover);
 }
 
 button.danger {
@@ -80,7 +102,7 @@ button.link {
   background: none;
   border: none;
   padding: 0;
-  color: var(--accent);
+  color: var(--primary-hover);
 }
 
 input, select {

@@ -15,7 +15,7 @@
   }
   .fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--primary);
     transition: width 0.4s ease;
   }
 </style>

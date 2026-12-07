@@ -1,12 +1,12 @@
 <script lang="ts">
   import { assetUrl } from '../lib/state.svelte';
 
-  let { url, title }: { url: string | null; title: string } = $props();
+  let { url, title, wide = false }: { url: string | null; title: string; wide?: boolean } = $props();
   let failed = $state(false);
   const src = $derived(assetUrl(url));
 </script>
 
-<div class="cover">
+<div class="cover" class:wide>
   {#if src && !failed}
     <img {src} alt={title} loading="lazy" onerror={() => (failed = true)} />
   {:else}
@@ -24,6 +24,10 @@
     place-items: center;
     text-align: center;
     padding: 0;
+  }
+  /* Landscape artwork (banners) for wide shelves. */
+  .cover.wide {
+    aspect-ratio: 16 / 9;
   }
   img {
     width: 100%;
