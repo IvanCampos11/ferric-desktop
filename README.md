@@ -62,6 +62,24 @@ the newest stable one is marked **Latest**; pre-releases (`-rc.N`) are test buil
 
 Check a download with `sha256sum -c SHA256SUMS` (or `Get-FileHash` on Windows).
 
+### Updates
+
+Ferric checks GitHub for a newer **stable** release when it starts and every
+six hours, and shows a bar at the top when there is one (also Settings →
+Updates → Check for updates). **Update and restart** downloads it, checks its
+signature against the key built into the app, installs it and restarts.
+Downloads in progress resume afterwards. Pre-releases are never offered.
+
+- **Windows** and the **AppImage** update themselves.
+- **.deb / .rpm / Arch** installs belong to your package manager: Ferric shows
+  a *Download* button instead.
+- Versions before 0.3.0 can't update themselves: install 0.3.0 once by hand.
+
+Release builds are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` /
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; the release workflow
+publishes `latest.json` next to the installers. **Keep a backup of that key**:
+without it, installed copies can't be updated automatically any more.
+
 ### Installing on Windows
 
 1. Download `Ferric_<version>_x64-setup.exe` from the release and run it. It
@@ -103,7 +121,8 @@ Keyring or KWallet) for token storage.
 ```sh
 npm install
 npm run tauri dev     # run the app with hot reload
-npm run tauri build   # build installers into src-tauri/target/release/bundle
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+                      # installers into src-tauri/target/release/bundle (unsigned for the updater)
 
 cd src-tauri && cargo test   # Rust tests, including end-to-end download tests
 npm run check                # type-check the UI

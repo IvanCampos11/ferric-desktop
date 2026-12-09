@@ -27,6 +27,24 @@
     if (dir) await save({ library_dir: dir });
   }
 
+  let checking = $state(false);
+  let checkResult = $state<string | null>(null);
+
+  async function checkUpdates() {
+    checking = true;
+    checkResult = null;
+    const info = await attempt(ipc.updateCheck);
+    checking = false;
+    if (!info) return;
+    if (info.available) {
+      app.update = info;
+      app.updateDismissed = null;
+      checkResult = `Ferric ${info.version} is available. Use the bar at the top to update.`;
+    } else {
+      checkResult = `You're on the latest version (${info.current}).`;
+    }
+  }
+
   async function signOut() {
     await attempt(ipc.signOut);
     signedOut();
@@ -103,6 +121,18 @@
         </p>
       </section>
     {/if}
+
+    <section>
+      <h3>Updates</h3>
+      <div class="field">
+        <div>
+          <div>Ferric {app.info?.version}</div>
+          <p class="muted small">Ferric checks for new versions on start and every few hours, and asks before installing.</p>
+          {#if checkResult}<p class="small">{checkResult}</p>{/if}
+        </div>
+        <button disabled={checking} onclick={checkUpdates}>{checking ? 'Checking…' : 'Check for updates'}</button>
+      </div>
+    </section>
 
     <section>
       <h3>Account</h3>

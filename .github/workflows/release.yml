@@ -93,11 +93,16 @@ jobs:
             bundles="$bundles,msi"
           fi
           npx tauri build --bundles "$bundles"
+        env:
+          # Signs the updater artifacts (AppImage, setup.exe, msi) so installed
+          # copies accept them; see tauri.conf.json plugins.updater.pubkey.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Collect installers
         shell: bash
         run: |
           mkdir dist-release
-          find src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.msi' \) \
+          find src-tauri/target/release/bundle \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*-setup.exe' -o -name '*.msi' -o -name '*.sig' \) \
             -exec cp {} dist-release/ \;
           ls -la dist-release
           [ -n "$(ls dist-release)" ]
@@ -122,6 +127,35 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Updater manifest (latest.json)
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys, datetime
+          tag = os.environ["TAG"]; repo = os.environ["REPO"]
+          base = f"https://github.com/{repo}/releases/download/{tag}/"
+          def one(pattern):
+              found = [f for f in glob.glob(pattern) if not f.endswith(".sig")]
+              if len(found) != 1 or not os.path.exists(found[0] + ".sig"):
+                  sys.exit(f"expected exactly one signed {pattern}, found {found}")
+              return {"url": base + found[0], "signature": open(found[0] + ".sig").read().strip()}
+          manifest = {
+              "version": tag.removeprefix("v"),
+              "notes": f"See https://github.com/{repo}/releases/tag/{tag}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": {
+                  "windows-x86_64": one("*_x64-setup.exe"),
+                  "windows-x86_64-nsis": one("*_x64-setup.exe"),
+                  "linux-x86_64": one("*.AppImage"),
+                  "linux-x86_64-appimage": one("*.AppImage"),
+              },
+          }
+          json.dump(manifest, open("latest.json", "w"), indent=2)
+          print(json.dumps(manifest, indent=2)[:2000])
+          PY
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS && cat SHA256SUMS

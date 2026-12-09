@@ -58,6 +58,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDOERENTAyN0FFMzBBNUUKUldSZUN1TjZBdFdOZlBKYWdvR1BjVHQ1SnJNT1RhdldWUTE0K1JaaGZTbkpLbDFJblYwT3IzaVgK",
+      "endpoints": [
+        "https://github.com/IvanCampos11/ferric-desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

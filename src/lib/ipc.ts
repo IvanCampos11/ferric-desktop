@@ -25,9 +25,15 @@ import type {
   UploadProgress,
   UploadTargets,
   UploadView,
+  UpdateInfo,
+  UpdateProgress,
 } from './types';
 
 export const ipc = {
+  updateCheck: () => invoke<UpdateInfo>('update_check'),
+  updateInstall: () => invoke<void>('update_install'),
+  updateOpenPage: () => invoke<void>('update_open_page'),
+
   appInfo: () => invoke<AppInfo>('app_info'),
   session: () => invoke<Session>('session_get'),
 
@@ -78,6 +84,8 @@ export const ipc = {
 };
 
 interface EventMap {
+  'update:available': UpdateInfo;
+  'update:progress': UpdateProgress;
   'pair:finished': PairFinished;
   'downloads:progress': ActiveDownload;
   'downloads:finished': DownloadFinished;
