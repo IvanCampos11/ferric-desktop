@@ -2,7 +2,7 @@
 // anything that needs real logic belongs in Rust.
 
 import { errorMessage, isUnauthorized } from './ipc';
-import type { ActiveDownload, AppInfo, Session, UploadProgress } from './types';
+import type { ActiveDownload, AppInfo, Session, UpdateInfo, UpdateProgress, UploadProgress } from './types';
 
 export type View = 'library' | 'game' | 'downloads' | 'uploads' | 'settings';
 
@@ -26,6 +26,12 @@ export const app = $state({
   /** Bumped on `library:changed` so views re-fetch. */
   libraryTick: 0,
   toasts: [] as Toast[],
+  /** A newer Ferric, from `update:available` or Settings → Check for updates. */
+  update: null as UpdateInfo | null,
+  /** Set while an update downloads; the app restarts when it's done. */
+  updateProgress: null as UpdateProgress | null,
+  /** The user chose "Later" for this version: hide the banner until the next one. */
+  updateDismissed: null as string | null,
 });
 
 let toastId = 0;

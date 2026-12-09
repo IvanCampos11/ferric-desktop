@@ -17,6 +17,7 @@ mod paths;
 mod saves;
 mod settings;
 mod state;
+mod updates;
 mod uploads;
 
 use tauri::Manager;
@@ -39,11 +40,14 @@ pub fn run() {
         // Used from Rust only; the webview has no permission to call them.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
             app.manage(state);
             downloads::start_worker(app.handle().clone());
+            updates::start_checker(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -81,6 +85,9 @@ pub fn run() {
             commands::settings_get,
             commands::settings_update,
             commands::pick_library_dir,
+            updates::update_check,
+            updates::update_install,
+            updates::update_open_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferric");

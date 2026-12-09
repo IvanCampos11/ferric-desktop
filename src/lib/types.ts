@@ -7,6 +7,21 @@ export interface AppError {
   message: string;
 }
 
+export interface UpdateInfo {
+  current: string;
+  available: boolean;
+  version: string | null;
+  notes: string | null;
+  date: string | null;
+  /** False for .deb/.rpm installs: send people to the download page instead. */
+  can_install: boolean;
+}
+
+export interface UpdateProgress {
+  done: number;
+  total: number | null;
+}
+
 export interface AppInfo {
   version: string;
   platform: Platform;
