@@ -30,6 +30,8 @@
         toast('This device was signed out. Pair it again to continue.', true);
       }),
       on('game:error', (e) => toast(e.message, true)),
+      on('update:available', (u) => (app.update = u)),
+      on('update:progress', (p) => (app.updateProgress = p)),
       on('uploads:progress', (p) => (app.uploads[p.id] = p)),
       on('uploads:changed', () => {
         delete app.uploads.preparing;
@@ -62,6 +64,17 @@
       ...(app.session?.me?.user?.is_admin ? [{ view: 'uploads' as View, label: 'Upload' }] : []),
       { view: 'settings' as View, label: 'Settings' },
     ],
+  );
+
+  async function installUpdate() {
+    app.updateProgress = { done: 0, total: null };
+    const ok = await attempt(ipc.updateInstall);
+    // On success the app restarts; we only get here if it failed.
+    if (ok === undefined) app.updateProgress = null;
+  }
+
+  const showUpdate = $derived(
+    !!app.update?.available && app.update.version !== app.updateDismissed,
   );
 
   const userName = $derived(
@@ -97,6 +110,24 @@
         {#if userName}<span class="avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span><span class="name">{userName}</span>{/if}
       </div>
     </header>
+    {#if showUpdate && app.update}
+      <div class="updatebar" role="status">
+        {#if app.updateProgress}
+          <span>Updating to Ferric {app.update.version}…</span>
+          <span class="dl-track"><span style="width: {app.updateProgress.total ? Math.floor(percent(app.updateProgress.done, app.updateProgress.total)) : 5}%"></span></span>
+          <span class="muted">Ferric restarts when it's done.</span>
+        {:else}
+          <span><strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.</span>
+          {#if app.update.can_install}
+            <button class="play small" onclick={installUpdate}>Update and restart</button>
+          {:else}
+            <button class="primary small" onclick={() => attempt(ipc.updateOpenPage)}>Download</button>
+          {/if}
+          <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>What's new</button>
+          <button class="link small" onclick={() => (app.updateDismissed = app.update?.version ?? null)}>Later</button>
+        {/if}
+      </div>
+    {/if}
     <main>
       {#if app.view === 'library' || app.view === 'game'}
         <Library />
@@ -131,8 +162,8 @@
     height: 100vh;
   }
   .shell {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    display: flex;
+    flex-direction: column;
     height: 100vh;
   }
   .topbar {
@@ -218,8 +249,30 @@
     letter-spacing: 0.06em;
   }
   main {
+    flex: 1;
     overflow: hidden;
     min-height: 0;
+  }
+  /* Update offer under the top bar. */
+  .updatebar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 20px;
+    background: linear-gradient(90deg, #1f3a2a, var(--surface));
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .updatebar > span:first-child {
+    margin-right: auto;
+  }
+  .updatebar .dl-track {
+    flex: 1;
+    max-width: 320px;
+  }
+  .small {
+    padding: 5px 12px;
+    font-size: 13px;
   }
   /* Slim download status along the bottom while something is downloading. */
   .dlbar {
