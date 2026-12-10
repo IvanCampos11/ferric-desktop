@@ -71,8 +71,9 @@ signature against the key built into the app, installs it and restarts.
 Downloads in progress resume afterwards. Pre-releases are never offered.
 
 - **Windows** and the **AppImage** update themselves.
-- **.deb / .rpm / Arch** installs belong to your package manager: Ferric shows
-  a *Download* button instead.
+- **.deb / .rpm / Arch** installs belong to your package manager: the bar tells
+  you to update with it instead (on Arch, install from the AUR below and
+  `paru -Syu` / `yay` picks up new versions).
 - Versions before 0.3.0 can't update themselves: install 0.3.0 once by hand.
 
 Release builds are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` /
@@ -95,6 +96,18 @@ newer release over the old one; your library and settings are kept.
 Uninstall from **Settings → Apps**.
 
 ## Installing on Arch / CachyOS
+
+**From the AUR (prebuilt, updates with the rest of your system; coming soon, not published yet):**
+
+```sh
+paru -S ferric-desktop-bin     # or: yay -S ferric-desktop-bin
+```
+
+The release workflow updates `ferric-desktop-bin` on every stable release
+(template: [packaging/aur/PKGBUILD.in](packaging/aur/PKGBUILD.in)), so
+`paru -Syu` keeps Ferric current.
+
+**Or build from source:**
 
 A native package builds with `makepkg` from [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD):
 

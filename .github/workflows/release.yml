@@ -174,3 +174,37 @@ jobs:
           prerelease: ${{ needs.meta.outputs.prerelease }}
           make_latest: ${{ needs.meta.outputs.prerelease == 'false' }}
           files: dist/*
+
+  # Stable releases also update the ferric-desktop-bin package on the AUR, so
+  # Arch / CachyOS users get new versions through paru / yay.
+  aur:
+    name: Publish to the AUR
+    needs: [meta, release]
+    # Turned on by the repository variable AUR_PUBLISH=true once the AUR
+    # account with the matching SSH key exists.
+    if: needs.meta.outputs.prerelease == 'false' && vars.AUR_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render PKGBUILD
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          gh release download "$TAG" --repo "$REPO" --pattern "Ferric_${version}_amd64.deb" --dir /tmp/deb
+          sha=$(sha256sum "/tmp/deb/Ferric_${version}_amd64.deb" | cut -d' ' -f1)
+          mkdir -p aur-out
+          sed -e "s/@VERSION@/${version}/" -e "s/@SHA256@/${sha}/" packaging/aur/PKGBUILD.in > aur-out/PKGBUILD
+          cat aur-out/PKGBUILD | head -12
+      - uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        with:
+          pkgname: ferric-desktop-bin
+          pkgbuild: aur-out/PKGBUILD
+          commit_username: ferric-release-bot
+          commit_email: ferric-release-bot@users.noreply.github.com
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: "Update to ${{ github.ref_name }}"
+          ssh_keyscan_types: ed25519
+
