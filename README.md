@@ -97,7 +97,7 @@ Uninstall from **Settings → Apps**.
 
 ## Installing on Arch / CachyOS
 
-**From the AUR (prebuilt, updates with the rest of your system):**
+**From the AUR (prebuilt, updates with the rest of your system; coming soon, not published yet):**
 
 ```sh
 paru -S ferric-desktop-bin     # or: yay -S ferric-desktop-bin

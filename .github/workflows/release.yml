@@ -180,7 +180,9 @@ jobs:
   aur:
     name: Publish to the AUR
     needs: [meta, release]
-    if: needs.meta.outputs.prerelease == 'false'
+    # Turned on by the repository variable AUR_PUBLISH=true once the AUR
+    # account with the matching SSH key exists.
+    if: needs.meta.outputs.prerelease == 'false' && vars.AUR_PUBLISH == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
