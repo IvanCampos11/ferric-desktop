@@ -117,11 +117,14 @@
           <span class="dl-track"><span style="width: {app.updateProgress.total ? Math.floor(percent(app.updateProgress.done, app.updateProgress.total)) : 5}%"></span></span>
           <span class="muted">Ferric restarts when it's done.</span>
         {:else}
-          <span><strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.</span>
           {#if app.update.can_install}
+            <span><strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.</span>
             <button class="play small" onclick={installUpdate}>Update and restart</button>
           {:else}
-            <button class="primary small" onclick={() => attempt(ipc.updateOpenPage)}>Download</button>
+            <span>
+              <strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.
+              <span class="muted">Update it with your package manager (for example <code>paru -Syu</code> or <code>sudo apt upgrade</code>).</span>
+            </span>
           {/if}
           <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>What's new</button>
           <button class="link small" onclick={() => (app.updateDismissed = app.update?.version ?? null)}>Later</button>
