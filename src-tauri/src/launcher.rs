@@ -153,6 +153,7 @@ impl Plan {
             if !stop.is_cancelled() {
                 if let Some(mut w) = compat::wineserver(&c.runner, &c.prefix, "-w") {
                     w.stdout(Stdio::null()).stderr(Stdio::null());
+                    crate::hostenv::apply(&mut w);
                     if let Ok(mut waiter) = w.spawn() {
                         tokio::select! {
                             _ = waiter.wait() => {}
@@ -163,6 +164,7 @@ impl Plan {
             }
             if stop.is_cancelled() {
                 if let Some(mut k) = compat::wineserver(&c.runner, &c.prefix, "-k") {
+                    crate::hostenv::apply(&mut k);
                     let _ = k.stdout(Stdio::null()).stderr(Stdio::null()).status().await;
                 }
             }
@@ -349,6 +351,7 @@ async fn wait(child: &mut Child, stop: &CancellationToken) -> Result<ExitStatus>
 }
 
 fn spawn(cmd: &mut Command, what: &str) -> Result<Child> {
+    crate::hostenv::apply(cmd);
     cmd.spawn()
         .map_err(|e| Error::invalid(format!("Couldn't start {what}: {e}")))
 }

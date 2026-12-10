@@ -9,6 +9,7 @@ mod compat;
 mod downloads;
 mod error;
 mod fsutil;
+mod hostenv;
 mod installs;
 mod launcher;
 mod library;
