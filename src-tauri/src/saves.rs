@@ -31,6 +31,9 @@ pub enum SaveEnv {
     Native,
     /// Inside a Wine/Proton prefix.
     Prefix { root: PathBuf, user: String },
+    /// Inside a plain Wine prefix laid out by another launcher (Lutris...):
+    /// `prefix` is the folder that contains `drive_c` itself.
+    Wine { prefix: PathBuf, user: String },
 }
 
 pub struct SaveContext {
@@ -76,7 +79,9 @@ pub fn resolve(template: &str, ctx: &SaveContext) -> Option<PathBuf> {
     match ctx.env {
         SaveEnv::Native => Some(PathBuf::from(out)),
         // Windows paths on a Linux filesystem: fix separators and letter case.
-        SaveEnv::Prefix { .. } => Some(match_case(Path::new(&out.replace('\\', "/")))),
+        SaveEnv::Prefix { .. } | SaveEnv::Wine { .. } => {
+            Some(match_case(Path::new(&out.replace('\\', "/"))))
+        }
     }
 }
 
@@ -87,12 +92,14 @@ fn lookup(var: &str, ctx: &SaveContext) -> Option<PathBuf> {
     }
     match &ctx.env {
         SaveEnv::Native => native_lookup(&var),
-        SaveEnv::Prefix { root, user } => prefix_lookup(&var, root, user),
+        SaveEnv::Prefix { root, user } => {
+            prefix_lookup(&var, &compat::wine_prefix(root).join("drive_c"), user)
+        }
+        SaveEnv::Wine { prefix, user } => prefix_lookup(&var, &prefix.join("drive_c"), user),
     }
 }
 
-fn prefix_lookup(var: &str, root: &Path, user: &str) -> Option<PathBuf> {
-    let drive_c = compat::wine_prefix(root).join("drive_c");
+fn prefix_lookup(var: &str, drive_c: &Path, user: &str) -> Option<PathBuf> {
     let home = drive_c.join("users").join(user);
     Some(match var {
         "userprofile" => home,

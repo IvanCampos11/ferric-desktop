@@ -41,6 +41,17 @@ builds work, but only run native games.
   sends only what changed. Blobs go up three at a time. If the app closes or
   the connection drops, Resume asks the server what's still missing.
   Resuming is refused if any local file changed since the upload started.
+- **Import an existing install.** Already have a game from your server
+  installed somewhere else (Lutris, an old copy)? On its page, *Use existing
+  install…* finds Lutris installs or lets you pick a folder. Ferric compares
+  the folder with every version on the server, refuses folders that aren't
+  that game (or are too broad, like your home folder), and shows what it would
+  download and remove. On import it keeps the folder in place or moves it into
+  the library (same drive only), copies Windows saves out of the old Wine
+  prefix into Ferric's own (never overwriting anything), and runs *Verify
+  files*: every file is checked against the server and fixed, and files that
+  aren't part of the game are removed. Then Ferric manages it like any other
+  install.
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
