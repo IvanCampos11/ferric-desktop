@@ -7,6 +7,38 @@ export interface AppError {
   message: string;
 }
 
+// ---- Importing an existing install ----
+
+export interface ImportCandidate {
+  name: string;
+  dir: string;
+  prefix: string | null;
+  source: string;
+}
+
+export interface ImportPreview {
+  root: string;
+  version_id: string;
+  version_name: string | null;
+  platform: string;
+  matched_files: number;
+  total_files: number;
+  matched_bytes: number;
+  total_bytes: number;
+  fetch_bytes: number;
+  extra_count: number;
+  extra_sample: string[];
+  prefix: string | null;
+  saves: string[];
+  can_move: boolean;
+  library_dir: string;
+}
+
+export interface ImportStarted {
+  install_dir: string;
+  saves: { files: number; skipped: number };
+}
+
 export interface UpdateInfo {
   current: string;
   available: boolean;

@@ -4,12 +4,14 @@
   import { ago, bytes, duration, eta, percent, phaseLabel, platformLabel, when } from '../lib/format';
   import type { CloudSaveState, CloudSaveStatus, CompatTool, GameDetail, SaveConflict } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
+  import ImportDialog from '../components/ImportDialog.svelte';
 
   let { gameId }: { gameId: string } = $props();
 
   let detail = $state<GameDetail | null>(null);
   let busy = $state(false);
   let confirmUninstall = $state(false);
+  let importing = $state(false);
   let selectedVersion = $state('');
 
   let compatTools = $state<CompatTool[]>([]);
@@ -159,6 +161,7 @@
         <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId))}>
           Install{entry.target ? ` · ${bytes(entry.target.total_size)}` : ''}
         </button>
+        <button disabled={busy} onclick={() => (importing = true)} title="Already installed elsewhere? Let Ferric take it over">Use existing install…</button>
         {#if entry.compat}<span class="muted">Windows version · runs with Proton</span>{/if}
       {:else if entry.status === 'interrupted'}
         <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId, entry.installed?.pending_target?.id ?? null))}>
@@ -332,6 +335,10 @@
       </aside>
     </div>
   </div>
+
+  {#if importing}
+    <ImportDialog {gameId} {title} onclose={() => (importing = false)} />
+  {/if}
 
   {#if conflict}
     <div class="overlay" role="presentation">

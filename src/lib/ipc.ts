@@ -27,9 +27,20 @@ import type {
   UploadView,
   UpdateInfo,
   UpdateProgress,
+  ImportCandidate,
+  ImportPreview,
+  ImportStarted,
 } from './types';
 
 export const ipc = {
+  importCandidates: (gameId: string) => invoke<ImportCandidate[]>('import_candidates', { gameId }),
+  importPickDir: () => invoke<string | null>('import_pick_dir'),
+  importPreview: (gameId: string, dir: string, prefix: string | null) =>
+    invoke<ImportPreview>('import_preview', { gameId, dir, prefix }),
+  importStart: (
+    gameId: string,
+    request: { root: string; version_id: string; move_into_library: boolean; prefix: string | null },
+  ) => invoke<ImportStarted>('import_start', { gameId, request }),
   updateCheck: () => invoke<UpdateInfo>('update_check'),
   updateInstall: () => invoke<void>('update_install'),
   updateOpenPage: () => invoke<void>('update_open_page'),

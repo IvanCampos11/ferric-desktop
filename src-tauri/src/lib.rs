@@ -10,6 +10,7 @@ mod downloads;
 mod error;
 mod fsutil;
 mod hostenv;
+mod import;
 mod installs;
 mod launcher;
 mod library;
@@ -86,6 +87,10 @@ pub fn run() {
             commands::settings_get,
             commands::settings_update,
             commands::pick_library_dir,
+            import::import_candidates,
+            import::import_pick_dir,
+            import::import_preview,
+            import::import_start,
             updates::update_check,
             updates::update_install,
             updates::update_open_page,
