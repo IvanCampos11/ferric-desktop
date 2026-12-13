@@ -128,6 +128,10 @@
         <div>
           <div>Ferric {app.info?.version}</div>
           <p class="muted small">Ferric checks for new versions on start and every few hours, and asks before installing.</p>
+          <label class="check small">
+            <input type="checkbox" checked={settings.app_prereleases} onchange={(e) => save({ app_prereleases: e.currentTarget.checked })} />
+            Get pre-releases (test builds). Newer features sooner, but less tested.
+          </label>
           {#if checkResult}<p class="small">{checkResult}</p>{/if}
         </div>
         <button disabled={checking} onclick={checkUpdates}>{checking ? 'Checking…' : 'Check for updates'}</button>
@@ -158,6 +162,12 @@
 </div>
 
 <style>
+  .check {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+  }
   h1 {
     margin-bottom: 24px;
   }

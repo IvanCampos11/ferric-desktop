@@ -19,6 +19,8 @@ pub struct Settings {
     pub device_name: String,
     /// Default tool for Windows games on Linux (`None` = pick the best).
     pub compat_tool: Option<String>,
+    /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
+    pub app_prereleases: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             max_parallel_downloads: 8,
             device_name: default_device_name(),
             compat_tool: None,
+            app_prereleases: false,
         }
     }
 }
@@ -44,6 +47,7 @@ pub struct SettingsPatch {
     pub device_name: Option<String>,
     /// A tool id, or `""` for automatic.
     pub compat_tool: Option<String>,
+    pub app_prereleases: Option<bool>,
 }
 
 impl Settings {
@@ -67,6 +71,9 @@ impl Settings {
                 return Err(Error::invalid("Device name must be 1–64 characters."));
             }
             self.device_name = name.to_string();
+        }
+        if let Some(p) = patch.app_prereleases {
+            self.app_prereleases = p;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

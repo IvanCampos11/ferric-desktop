@@ -83,7 +83,9 @@ Ferric checks GitHub for a newer **stable** release when it starts and every
 six hours, and shows a bar at the top when there is one (also Settings →
 Updates → Check for updates). **Update and restart** downloads it, checks its
 signature against the key built into the app, installs it and restarts.
-Downloads in progress resume afterwards. Pre-releases are never offered.
+Downloads in progress resume afterwards. Pre-releases are only offered if
+you tick *Get pre-releases* under Settings → Updates; that channel always
+offers the newest build, stable or test.
 
 - **Windows** and the **AppImage** update themselves.
 - **.deb / .rpm / Arch** installs belong to your package manager: the bar tells
