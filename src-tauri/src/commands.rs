@@ -9,7 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    api::{Game, Me, UploadTargets, Version},
+    api::{cap, Compat, Game, Me, UploadTargets, Version},
     cloudsaves, compat,
     downloads::{self, DownloadsView},
     error::{Error, Result},
@@ -56,6 +56,9 @@ pub struct Session {
     /// Signed in, but the server can't be reached right now.
     offline: bool,
     me: Option<Me>,
+    /// Whether this app and the server work together, and what it offers.
+    /// Missing while signed out or offline.
+    compat: Option<Compat>,
 }
 
 #[tauri::command]
@@ -67,14 +70,21 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
             signed_in: false,
             offline: false,
             me: None,
+            compat: None,
         });
     };
     match api.me().await {
         Ok(me) => {
             let server = me.server.clone().unwrap_or_default();
-            state
-                .cloud
-                .set_server(&state, server.cloud_saves, server.max_save_snapshot_bytes);
+            let compat = api.compat(Some(&server)).await;
+            if let Some(message) = &compat.message {
+                log::warn!("server compatibility: {message}");
+            }
+            state.cloud.set_server(
+                &state,
+                compat.has(cap::CLOUD_SAVES),
+                server.max_save_snapshot_bytes,
+            );
             tauri::async_runtime::spawn(async move {
                 use tauri::Manager;
                 launcher::flush_playtime(&app.state::<AppState>()).await;
@@ -84,6 +94,7 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
                 signed_in: true,
                 offline: false,
                 me: Some(me),
+                compat: Some(compat),
             })
         }
         Err(Error::Unauthorized) => {
@@ -93,6 +104,7 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
                 signed_in: false,
                 offline: false,
                 me: None,
+                compat: None,
             })
         }
         Err(e) if e.is_offline() => Ok(Session {
@@ -100,6 +112,7 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
             signed_in: true,
             offline: true,
             me: None,
+            compat: None,
         }),
         Err(e) => Err(e),
     }

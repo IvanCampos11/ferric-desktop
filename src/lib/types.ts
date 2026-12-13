@@ -61,7 +61,13 @@ export interface AppInfo {
 }
 
 export interface Me {
-  server: { version: string | null; cloud_saves: boolean; max_save_snapshot_bytes: number } | null;
+  server: {
+    version: string | null;
+    api_version: number | null;
+    capabilities: string[] | null;
+    cloud_saves: boolean;
+    max_save_snapshot_bytes: number;
+  } | null;
   client: { id: string | null; name: string | null; platform: string | null } | null;
   user: {
     id: string | null;
@@ -76,6 +82,18 @@ export interface Session {
   signed_in: boolean;
   offline: boolean;
   me: Me | null;
+  /** Missing while signed out or offline. */
+  compat: Compat | null;
+}
+
+export interface Compat {
+  status: 'ok' | 'update_app' | 'update_server';
+  message: string | null;
+  api_version: number;
+  /** Server features; ignore names you don't know. */
+  capabilities: string[];
+  /** The server is older than capabilities, so they were assumed. */
+  legacy: boolean;
 }
 
 export interface PairInfo {

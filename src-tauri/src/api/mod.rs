@@ -1,6 +1,7 @@
 //! HTTP client for the Ferric client API. The bearer token lives only here and
 //! in the OS keychain; it is never handed to the webview.
 
+mod serverinfo;
 mod types;
 
 use std::{sync::Arc, time::Duration};
@@ -13,6 +14,7 @@ use crate::{
     error::{Error, Result},
     fsutil,
 };
+pub use serverinfo::{cap, Compat, CompatStatus, ServerInfoResponse};
 pub use types::*;
 
 const USER_AGENT: &str = concat!("ferric-desktop/", env!("CARGO_PKG_VERSION"));
@@ -114,7 +116,28 @@ impl ApiClient {
         Ok(())
     }
 
-    // ---- Pairing (unauthenticated) ----
+    // ---- Unauthenticated ----
+
+    /// `GET /info`. `None` when the server predates it (`404`).
+    pub async fn info(&self) -> Result<Option<ServerInfoResponse>> {
+        match Self::json(self.http.get(self.endpoint(&["info"]))).await {
+            Ok(info) => Ok(Some(info)),
+            Err(Error::Api { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Compatibility from `/info` plus `/me`'s `server` object. Any failure
+    /// other than the `404` of an older server falls back to `/me` alone.
+    pub async fn compat(&self, me: Option<&ServerInfo>) -> Compat {
+        let info = self.info().await.unwrap_or_else(|e| {
+            log::warn!("could not read server info: {e}");
+            None
+        });
+        Compat::evaluate(info.as_ref(), me, env!("CARGO_PKG_VERSION"))
+    }
+
+    // ---- Pairing ----
 
     pub async fn pair_start(&self, name: &str, platform: &str) -> Result<PairStart> {
         let body = serde_json::json!({ "name": name, "platform": platform });
@@ -422,6 +445,38 @@ mod tests {
         assert_eq!(u.as_str(), "http://nas:8080/ferric/");
         assert!(normalize_server_url("ftp://x").is_err());
         assert!(normalize_server_url("https://user:pw@x").is_err());
+    }
+
+    #[tokio::test]
+    async fn info_endpoint_and_old_servers() {
+        use wiremock::{
+            matchers::{method, path},
+            Mock, MockServer, ResponseTemplate,
+        };
+        let server = MockServer::start().await;
+        let api = ApiClient::new(&normalize_server_url(&server.uri()).unwrap(), None).unwrap();
+
+        // Older servers: 404, so capabilities are assumed.
+        assert!(api.info().await.unwrap().is_none());
+        assert!(api.compat(None).await.legacy);
+
+        Mock::given(method("GET"))
+            .and(path("/api/v1/client/info"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "server": "ferric",
+                "version": "0.2.0",
+                "api_version": 1,
+                "min_client_version": "0.1.0",
+                "capabilities": ["library", "cloud_saves"]
+            })))
+            .mount(&server)
+            .await;
+        let info = api.info().await.unwrap().unwrap();
+        assert_eq!(info.api_version, Some(1));
+        let compat = api.compat(None).await;
+        assert_eq!(compat.status, CompatStatus::Ok);
+        assert!(!compat.legacy);
+        assert!(compat.has(cap::CLOUD_SAVES));
     }
 
     #[test]
