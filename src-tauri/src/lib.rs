@@ -17,6 +17,7 @@ mod library;
 mod pairing;
 mod paths;
 mod saves;
+mod sessions;
 mod settings;
 mod state;
 mod updates;
@@ -50,6 +51,7 @@ pub fn run() {
             app.manage(state);
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
+            sessions::reattach(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

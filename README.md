@@ -19,7 +19,11 @@ builds work, but only run native games.
 - **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
 - **Beta channel opt-in and rollback** to any older version. Picking an older
   version pins it.
-- **Play.** The setup command runs on first launch. Playtime is reported per
+- **Play.** Ferric keeps track of a running game even if you close and
+  reopen it: the game's processes are recognised (by a `FERRIC_GAME_ID`
+  variable they inherit, the install folder, or the Wine prefix), so Stop keeps
+  working and playtime and cloud saves are still handled when the game exits.
+  The setup command runs on first launch. Playtime is reported per
   session (queued while offline) and the game page shows the server's totals
   across all your devices.
 - **Cloud saves** (when the server enables them). Saves sync before each launch
