@@ -1,9 +1,11 @@
 //! Updating Ferric itself from GitHub Releases.
 //!
 //! The release workflow signs the Windows installer and the Linux AppImage and
-//! publishes `latest.json` on every release; the `releases/latest/download`
-//! URL always points at the newest **stable** release, so pre-releases never
-//! reach users. The public key in `tauri.conf.json` rejects anything not signed
+//! publishes `latest.json` on every release. The `releases/latest/download`
+//! URL always points at the newest **stable** release. People who opt into
+//! pre-releases (Settings → Updates) check the `update-channel-prerelease`
+//! release instead, whose `latest.json` is replaced by every release, stable
+//! or not, so it always names the newest build. The public key in `tauri.conf.json` rejects anything not signed
 //! with our release key.
 //!
 //! Everything runs in Rust; the webview only calls these commands and listens
@@ -18,6 +20,10 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::error::{Error, Result};
+
+/// Updates for people who opted into pre-releases.
+const PRERELEASE_ENDPOINT: &str =
+    "https://github.com/IvanCampos11/ferric-desktop/releases/download/update-channel-prerelease/latest.json";
 
 /// Where people can download a release by hand.
 const RELEASES_URL: &str = "https://github.com/IvanCampos11/ferric-desktop/releases/latest";
@@ -59,8 +65,19 @@ fn can_self_install() -> bool {
 }
 
 async fn check_now(app: &AppHandle) -> Result<UpdateInfo> {
-    let updater = app
-        .updater()
+    let prereleases = app
+        .state::<crate::state::AppState>()
+        .settings()
+        .app_prereleases;
+    let mut builder = app.updater_builder();
+    if prereleases {
+        let url = url::Url::parse(PRERELEASE_ENDPOINT).expect("valid constant URL");
+        builder = builder
+            .endpoints(vec![url])
+            .map_err(|e| Error::Internal(format!("updater unavailable: {e}")))?;
+    }
+    let updater = builder
+        .build()
         .map_err(|e| Error::Internal(format!("updater unavailable: {e}")))?;
     let update = updater
         .check()

@@ -278,10 +278,11 @@ export interface Settings {
   max_parallel_downloads: number;
   device_name: string;
   compat_tool: string | null;
+  app_prereleases: boolean;
 }
 
 export type SettingsPatch = Partial<
-  Pick<Settings, 'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name'>
+  Pick<Settings, 'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name' | 'app_prereleases'>
 > & {
   /** A tool id, or '' for automatic. */
   compat_tool?: string;
