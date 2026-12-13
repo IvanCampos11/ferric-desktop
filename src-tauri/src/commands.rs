@@ -579,7 +579,7 @@ pub async fn upload_cancel(app: AppHandle, id: String) -> Result<()> {
 // ---- Helpers ----
 
 /// Shows a native folder picker. `None` if the user cancelled.
-async fn pick_folder(app: &AppHandle) -> Result<Option<String>> {
+pub(crate) async fn pick_folder(app: &AppHandle) -> Result<Option<String>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_folder(move |p| {
         let _ = tx.send(p);
@@ -650,7 +650,7 @@ pub(crate) fn save_context(
 }
 
 /// Fetches a game fresh from the server and updates the caches.
-async fn fetch_game(state: &AppState, game_id: &str) -> Result<Game> {
+pub(crate) async fn fetch_game(state: &AppState, game_id: &str) -> Result<Game> {
     let game = state.api()?.game(game_id).await?;
     {
         let mut lib = state.library.lock();
@@ -681,7 +681,7 @@ fn cached_game(state: &AppState, game_id: &str) -> Result<Game> {
 }
 
 /// Forgets a revoked token so the UI drops back to the pairing screen.
-fn unauthorized_guard(state: &AppState, e: Error) -> Error {
+pub(crate) fn unauthorized_guard(state: &AppState, e: Error) -> Error {
     if matches!(e, Error::Unauthorized) {
         state.forget_session();
     }
