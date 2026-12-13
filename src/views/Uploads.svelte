@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
   import { app, attempt, toast } from '../lib/state.svelte';
-  import { bytes, eta, percent } from '../lib/format';
+  import { bytes, eta, percent, consolePlatforms, isConsole, platformLabel } from '../lib/format';
   import type { Platform, ScanSummary, UploadTargets, UploadView } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
 
@@ -259,7 +259,11 @@
           <option value="linux">Linux</option>
           <option value="windows">Windows</option>
           <option value="macos">macOS</option>
+          <optgroup label="Consoles (emulator)">
+            {#each consolePlatforms as p}<option value={p}>{platformLabel(p)}</option>{/each}
+          </optgroup>
         </select>
+        {#if isConsole(platform)}<p class="muted small">Pick the game image (ROM / ISO) as the launch command. Set the game's title ID on the server's game page so saves sync.</p>{/if}
       </label>
 
       <label class="field">

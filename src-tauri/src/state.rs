@@ -78,6 +78,7 @@ impl AppState {
             cache: p.app_cache_dir()?,
         };
         let settings: Settings = fsutil::read_json_or_default(&paths.settings());
+        crate::emulators::set_overrides(settings.emulators.clone());
         let session = settings.server_url.as_deref().and_then(restore_session);
         Ok(Self {
             installs: Mutex::new(InstallDb::load(paths.installs())),

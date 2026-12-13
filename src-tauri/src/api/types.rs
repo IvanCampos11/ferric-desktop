@@ -32,6 +32,9 @@ pub struct Game {
     pub release_date: Option<String>,
     #[serde(default)]
     pub steam_app_id: Option<u64>,
+    /// Console games: the console's title / game / disc ID (finds emulator saves).
+    #[serde(default)]
+    pub title_id: Option<String>,
     #[serde(default)]
     pub cover_url: Option<String>,
     #[serde(default)]

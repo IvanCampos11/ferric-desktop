@@ -19,6 +19,8 @@ pub struct Settings {
     pub device_name: String,
     /// Default tool for Windows games on Linux (`None` = pick the best).
     pub compat_tool: Option<String>,
+    /// Emulator id → program the user picked (Settings → Emulators).
+    pub emulators: std::collections::BTreeMap<String, String>,
     /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
     pub app_prereleases: bool,
 }
@@ -34,6 +36,7 @@ impl Default for Settings {
             device_name: default_device_name(),
             compat_tool: None,
             app_prereleases: false,
+            emulators: Default::default(),
         }
     }
 }

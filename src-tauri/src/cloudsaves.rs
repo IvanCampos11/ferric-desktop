@@ -162,12 +162,11 @@ fn has_wildcard(s: &str) -> bool {
 /// folder or install folder).
 fn locations(game: &Game, ctx: &SaveContext) -> Vec<Location> {
     let windows = ctx.platform == "windows";
-    game.save_locations
-        .iter()
-        .filter(|s| s.platform == ctx.platform)
+    saves::templates(game, &ctx.platform)
+        .into_iter()
         .enumerate()
-        .filter_map(|(index, s)| {
-            let resolved = saves::resolve(&s.path, ctx)?;
+        .filter_map(|(index, path)| {
+            let resolved = saves::resolve(&path, ctx)?;
             let parts: Vec<Component> = resolved.components().collect();
             let wild = parts
                 .iter()
@@ -187,7 +186,7 @@ fn locations(game: &Game, ctx: &SaveContext) -> Vec<Location> {
                     match glob {
                         Ok(g) => (base, Rule::Glob(g.compile_matcher())),
                         Err(e) => {
-                            log::warn!("skipping save location {:?}: {e}", s.path);
+                            log::warn!("skipping save location {path:?}: {e}");
                             return None;
                         }
                     }
@@ -201,13 +200,13 @@ fn locations(game: &Game, ctx: &SaveContext) -> Vec<Location> {
                     }
                 }
             };
-            if too_broad(&s.path, &base, &rule, ctx) {
-                log::warn!("not syncing save location {:?}: too broad", s.path);
+            if too_broad(&path, &base, &rule, ctx) {
+                log::warn!("not syncing save location {path:?}: too broad");
                 return None;
             }
             Some(Location {
                 index,
-                template: s.path.clone(),
+                template: path.clone(),
                 base,
                 rule,
             })

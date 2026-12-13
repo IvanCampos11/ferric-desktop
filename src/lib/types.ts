@@ -1,6 +1,33 @@
 // Mirrors the Rust types sent over IPC. Keep in sync with src-tauri/src.
 
-export type Platform = 'windows' | 'linux' | 'macos';
+export type Platform =
+  | 'windows'
+  | 'linux'
+  | 'macos'
+  // Consoles, played through an emulator.
+  | 'switch'
+  | 'gamecube'
+  | 'wii'
+  | 'nes'
+  | 'snes'
+  | 'n64'
+  | 'gb'
+  | 'gbc'
+  | 'gba'
+  | 'nds'
+  | 'genesis'
+  | 'ps1'
+  | 'ps2'
+  | 'psp';
+
+export interface EmulatorView {
+  id: string;
+  name: string;
+  systems: string[];
+  program: string | null;
+  source: string | null;
+  picked: string | null;
+}
 
 export interface AppError {
   kind: string;

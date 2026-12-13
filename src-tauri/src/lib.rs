@@ -7,6 +7,7 @@ mod cloudsaves;
 mod commands;
 mod compat;
 mod downloads;
+mod emulators;
 mod error;
 mod fsutil;
 mod hostenv;
@@ -89,6 +90,8 @@ pub fn run() {
             commands::settings_get,
             commands::settings_update,
             commands::pick_library_dir,
+            emulators::emulators_get,
+            emulators::emulator_pick,
             import::import_candidates,
             import::import_pick_dir,
             import::import_preview,

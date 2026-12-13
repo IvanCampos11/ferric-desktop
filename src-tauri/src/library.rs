@@ -40,15 +40,21 @@ pub fn current_version<'a>(
 }
 
 /// Platforms whose builds this machine can run, most preferred first. On
-/// Linux, Windows builds run through Proton/Wine (see `compat`).
-pub fn runnable_platforms() -> &'static [&'static str] {
-    if cfg!(target_os = "linux") {
+/// Linux, Windows builds run through Proton/Wine (see `compat`); console
+/// builds run through an emulator (see `emulators`) and come last.
+pub fn runnable_platforms() -> Vec<&'static str> {
+    let native: &[&str] = if cfg!(target_os = "linux") {
         &["linux", "windows"]
     } else if cfg!(target_os = "windows") {
         &["windows"]
     } else {
         &["macos"]
-    }
+    };
+    native
+        .iter()
+        .copied()
+        .chain(crate::emulators::systems())
+        .collect()
 }
 
 pub fn is_runnable(platform: &str) -> bool {
