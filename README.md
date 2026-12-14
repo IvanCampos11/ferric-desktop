@@ -56,6 +56,17 @@ builds work, but only run native games.
   files*: every file is checked against the server and fixed, and files that
   aren't part of the game are removed. Then Ferric manages it like any other
   install.
+- **Console games (emulators).** Versions for Switch, GameCube, Wii, NES,
+  SNES, N64, Game Boy (Color/Advance), DS, Genesis, PlayStation 1/2 and PSP
+  play through an emulator: Eden or Ryujinx (Switch), Dolphin (GameCube/Wii),
+  RetroArch (the retro systems and PS1, with the right core), PPSSPP,
+  DuckStation and PCSX2. Ferric finds them on `PATH` or as Flatpaks, or you
+  pick the program under Settings → Emulators. The version's launch file is
+  the game image. Cloud saves use each emulator's own layout: Eden's save
+  folder for the game's title ID, Dolphin's GCI memory-card files and Wii save
+  folders, RetroArch's `saves/<game>.*`, PPSSPP's `SAVEDATA`. Most need the
+  game's **title ID** set on the server. Ryujinx, DuckStation and PCSX2
+  saves stay local for now (their saves aren't stored per game).
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { ipc } from '../lib/ipc';
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
-  import type { CompatToolsView, Settings, SettingsPatch } from '../lib/types';
+  import type { CompatToolsView, EmulatorView, Settings, SettingsPatch } from '../lib/types';
 
   let settings = $state<Settings | null>(null);
   let compat = $state<CompatToolsView | null>(null);
@@ -12,8 +12,16 @@
     compat = (await attempt(ipc.compatTools)) ?? null;
   }
 
+  let emulators = $state<EmulatorView[]>([]);
+
+  async function pickEmulator(id: string, clear = false) {
+    const next = await attempt(() => ipc.emulatorPick(id, clear));
+    if (next) emulators = next;
+  }
+
   onMount(async () => {
     settings = (await attempt(ipc.settings)) ?? null;
+    emulators = (await attempt(ipc.emulators)) ?? [];
     await loadCompat();
   });
 
@@ -121,6 +129,30 @@
         </p>
       </section>
     {/if}
+
+    <section>
+      <h3>Emulators</h3>
+      <p class="muted small hint">
+        Console games play through these. Ferric finds them on your PATH or as Flatpaks, or you can pick the program.
+        Saves sync for Eden, Dolphin, RetroArch and PPSSPP when the game has a title ID on the server.
+      </p>
+      {#each emulators as e (e.id)}
+        <div class="field">
+          <div>
+            <div>{e.name} <span class="muted small">· {e.systems.join(', ')}</span></div>
+            {#if e.program}
+              <code class="muted small">{e.program}</code> <span class="muted small">({e.source})</span>
+            {:else}
+              <span class="muted small">Not found</span>
+            {/if}
+          </div>
+          <div class="buttons">
+            <button onclick={() => pickEmulator(e.id)}>Choose…</button>
+            {#if e.picked}<button onclick={() => pickEmulator(e.id, true)}>Reset</button>{/if}
+          </div>
+        </div>
+      {/each}
+    </section>
 
     <section>
       <h3>Updates</h3>

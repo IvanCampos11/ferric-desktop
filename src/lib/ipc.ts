@@ -30,9 +30,12 @@ import type {
   ImportCandidate,
   ImportPreview,
   ImportStarted,
+  EmulatorView,
 } from './types';
 
 export const ipc = {
+  emulators: () => invoke<EmulatorView[]>('emulators_get'),
+  emulatorPick: (id: string, clear = false) => invoke<EmulatorView[]>('emulator_pick', { id, clear }),
   importCandidates: (gameId: string) => invoke<ImportCandidate[]>('import_candidates', { gameId }),
   importPickDir: () => invoke<string | null>('import_pick_dir'),
   importPreview: (gameId: string, dir: string, prefix: string | null) =>

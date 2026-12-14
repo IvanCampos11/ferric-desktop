@@ -70,6 +70,8 @@ struct GameError {
 struct Plan {
     game_id: String,
     dir: PathBuf,
+    /// Console builds: the system, played through an emulator.
+    system: Option<String>,
     log: PathBuf,
     compat: Option<CompatPlan>,
 }
@@ -111,6 +113,8 @@ impl Plan {
         };
         Ok(Self {
             game_id: record.game.id.clone(),
+            system: crate::emulators::is_emulated(&version.platform)
+                .then(|| version.platform.clone()),
             dir: record.install_dir.clone(),
             log: state.paths.data.join("logs").join(format!("{folder}.log")),
             compat,
@@ -126,9 +130,15 @@ impl Plan {
                 exe.strip_prefix(&self.dir).unwrap_or(&exe).display()
             )));
         }
-        let mut cmd = match &self.compat {
-            None => native_command(&self.dir, &exe, args),
-            Some(c) => compat::command(
+        let mut cmd = match (&self.system, &self.compat) {
+            // Console game: the launch file is the ROM, opened by an emulator.
+            (Some(system), _) => {
+                let mut c = crate::emulators::command(system, &exe)?;
+                c.current_dir(&self.dir);
+                c
+            }
+            (None, None) => native_command(&self.dir, &exe, args),
+            (None, Some(c)) => compat::command(
                 &c.runner,
                 compat::Launch {
                     exe: &exe,

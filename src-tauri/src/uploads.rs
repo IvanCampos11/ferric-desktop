@@ -188,6 +188,28 @@ pub fn summarize(dir: &Path, files: &[LocalFile]) -> ScanSummary {
         })
         .collect();
     candidates.sort_by_key(|f| (f.path.matches('/').count(), std::cmp::Reverse(f.size)));
+    // A folder of console game images (no programs): offer the biggest image
+    // as the launch file and guess the system from its extension.
+    let ext_of = |p: &str| {
+        Path::new(p)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let mut roms: Vec<&LocalFile> = files
+        .iter()
+        .filter(|f| crate::emulators::is_rom_extension(&ext_of(&f.path)))
+        .collect();
+    roms.sort_by_key(|f| std::cmp::Reverse(f.size));
+    let rom_system = if candidates.is_empty() {
+        roms.iter()
+            .find_map(|f| crate::emulators::system_for_extension(&ext_of(&f.path)))
+    } else {
+        None
+    };
+    if candidates.is_empty() {
+        candidates = roms;
+    }
     ScanSummary {
         dir: dir.display().to_string(),
         folder_name: dir
@@ -195,7 +217,9 @@ pub fn summarize(dir: &Path, files: &[LocalFile]) -> ScanSummary {
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
         file_count: files.len(),
         total_size: files.iter().map(|f| f.size).sum(),
-        platform_guess: if windows { "windows" } else { "linux" }.into(),
+        platform_guess: rom_system
+            .unwrap_or(if windows { "windows" } else { "linux" })
+            .into(),
         launch_candidates: candidates
             .into_iter()
             .take(20)
@@ -697,7 +721,9 @@ pub async fn start(app: &AppHandle, req: StartRequest) -> Result<String> {
     }
     let mut version = req.version;
     check_folder_name("The version name", &version.name)?;
-    if !matches!(version.platform.as_str(), "windows" | "linux" | "macos") {
+    if !matches!(version.platform.as_str(), "windows" | "linux" | "macos")
+        && !crate::emulators::is_emulated(&version.platform)
+    {
         return Err(Error::invalid("Choose a platform."));
     }
     version.launch = version.launch.trim().to_string();
