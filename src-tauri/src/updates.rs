@@ -99,9 +99,20 @@ async fn check_now(app: &AppHandle) -> Result<UpdateInfo> {
 pub fn start_checker(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
+        let mut notified: Option<String> = None;
         loop {
             match check_now(&app).await {
                 Ok(info) if info.available => {
+                    // Once per version, not on every check.
+                    if info.version.is_some() && info.version != notified {
+                        notified = info.version.clone();
+                        let version = info.version.as_deref().unwrap_or_default();
+                        crate::notify::send(
+                            &app,
+                            "Ferric update available",
+                            &format!("Ferric {version} is ready to install."),
+                        );
+                    }
                     let _ = app.emit("update:available", info);
                 }
                 Ok(_) => {}

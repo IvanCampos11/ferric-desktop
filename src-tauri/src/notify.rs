@@ -1,6 +1,6 @@
-//! Desktop notifications for things that finish in the background: downloads,
-//! uploads and cloud save conflicts. Sent from Rust only; the webview has no
-//! permission to show notifications itself.
+//! Desktop notifications for things that happen in the background: downloads,
+//! uploads, cloud save conflicts and new Ferric versions. Sent from Rust only;
+//! the webview has no permission to show notifications itself.
 //!
 //! Only shown while Ferric's window isn't focused (the in-app toasts cover the
 //! rest) and when Settings → Notifications is on.

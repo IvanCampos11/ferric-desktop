@@ -23,7 +23,7 @@ pub struct Settings {
     pub emulators: std::collections::BTreeMap<String, String>,
     /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
     pub app_prereleases: bool,
-    /// Desktop notifications when downloads or uploads finish in the background.
+    /// Desktop notifications for background events (see `notify`).
     pub notifications: bool,
 }
 

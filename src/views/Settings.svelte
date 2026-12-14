@@ -163,8 +163,8 @@
             Notifications
           </label>
           <p class="muted small">
-            Shows a desktop notification when a download, update or upload finishes or fails, or when cloud saves
-            conflict, while Ferric isn't the active window.
+            Shows a desktop notification when a download, update or upload finishes or fails, when cloud saves
+            conflict, or when a new Ferric version is out, while Ferric isn't the active window.
           </p>
         </div>
       </div>
