@@ -67,6 +67,14 @@
     }
   }
 
+  // Play picked from the library's context menu: start once the page knows the game.
+  $effect(() => {
+    if (detail && app.autoPlay === gameId) {
+      app.autoPlay = null;
+      play();
+    }
+  });
+
   function playWithoutSync() {
     conflict = null;
     play(true);

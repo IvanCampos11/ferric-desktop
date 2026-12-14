@@ -384,6 +384,7 @@ pub(crate) async fn finish(
             session_id: session.session_id.clone(),
         };
         report_playtime(&state, report).await;
+        crate::playtime::record_local(&state, &session.game_id, secs.min(MAX_SESSION_SECS), ended);
     }
     sessions::remove(&state.paths.data, &session.game_id);
     cloudsaves::after_exit(app, &session.game_id).await;

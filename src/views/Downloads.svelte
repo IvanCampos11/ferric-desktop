@@ -2,16 +2,23 @@
   import { ipc } from '../lib/ipc';
   import { app, attempt, openGame } from '../lib/state.svelte';
   import { bytes, eta, percent, phaseLabel } from '../lib/format';
-  import type { DownloadsView } from '../lib/types';
+  import type { DownloadsView, GameEntry } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
+  import UpdateAllButton from '../components/UpdateAllButton.svelte';
 
   let view = $state<DownloadsView>({ active: null, queued: [] });
+  let games = $state<GameEntry[]>([]);
 
   $effect(() => {
     app.libraryTick;
     attempt(ipc.downloads).then((v) => {
       if (v) view = v;
     });
+    // Cached library only, for "Update all".
+    ipc.library(false).then(
+      (l) => (games = l.games),
+      () => {},
+    );
   });
 
   // Live progress comes from events; the snapshot only fills the gap until the first one.
@@ -20,7 +27,10 @@
 </script>
 
 <div class="page">
-  <h1>Downloads</h1>
+  <div class="heading">
+    <h1>Downloads</h1>
+    <UpdateAllButton {games} />
+  </div>
 
   {#if !active && view.queued.length === 0}
     <p class="muted empty">Nothing downloading.</p>
@@ -57,6 +67,12 @@
 </div>
 
 <style>
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
   h1 {
     margin-bottom: 24px;
   }

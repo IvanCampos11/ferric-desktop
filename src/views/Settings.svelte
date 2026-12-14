@@ -155,6 +155,22 @@
     </section>
 
     <section>
+      <h3>Notifications</h3>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.notifications} onchange={(e) => save({ notifications: e.currentTarget.checked })} />
+            Notifications
+          </label>
+          <p class="muted small">
+            Shows a desktop notification when a download, update or upload finishes or fails, or when cloud saves
+            conflict, while Ferric isn't the active window.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
       <h3>Updates</h3>
       <div class="field">
         <div>

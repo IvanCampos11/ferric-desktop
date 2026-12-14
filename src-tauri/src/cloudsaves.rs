@@ -825,6 +825,7 @@ pub async fn after_exit(app: &AppHandle, game_id: &str) {
     if !state.cloud.enabled() {
         return;
     }
+    let mut conflict = false;
     let result: Result<Option<String>> = async {
         let _guard = state.cloud.lock.lock().await;
         let (_, ctx, locs) = context(&state, game_id)?;
@@ -843,6 +844,7 @@ pub async fn after_exit(app: &AppHandle, game_id: &str) {
         }
         if saves_gone(&sync, &local) {
             store_sync(&state, game_id, |s| s.conflict = true);
+            conflict = true;
             return Ok(Some(
                 "All the save files are gone, so they weren't synced. Next time you play, you can restore them from the cloud.".into(),
             ));
@@ -852,6 +854,7 @@ pub async fn after_exit(app: &AppHandle, game_id: &str) {
             Upload::Done => Ok(None),
             Upload::Conflict => {
                 store_sync(&state, game_id, |s| s.conflict = true);
+                conflict = true;
                 Ok(Some(
                     "Your saves also changed on another device. You'll choose which to keep the next time you play.".into(),
                 ))
@@ -868,6 +871,12 @@ pub async fn after_exit(app: &AppHandle, game_id: &str) {
         Err(e) => Some(format!("Couldn't upload your saves: {e}")),
     };
     if let Some(message) = message {
+        if conflict {
+            let title = context(&state, game_id)
+                .map(|(game, _, _)| game.display_title().to_string())
+                .unwrap_or_else(|_| "A game".into());
+            crate::notify::send(app, &format!("{title}: cloud save conflict"), &message);
+        }
         let _ = app.emit(
             "game:error",
             serde_json::json!({ "game_id": game_id, "message": message }),

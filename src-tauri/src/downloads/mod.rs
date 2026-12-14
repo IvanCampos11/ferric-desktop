@@ -313,6 +313,12 @@ pub fn start_worker(app: AppHandle) {
             let result = run_job(&app, &state, &req, &cancel, &progress).await;
             stop_emitter.cancel();
             state.downloads.finish();
+            notify_finished(
+                &app,
+                req.game.display_title(),
+                *progress.kind.lock(),
+                &result,
+            );
 
             if let Err(e) = &result {
                 if !matches!(e, Error::Cancelled) {
@@ -340,6 +346,18 @@ pub fn start_worker(app: AppHandle) {
             let _ = app.emit("library:changed", ());
         }
     });
+}
+
+fn notify_finished(app: &AppHandle, title: &str, kind: Kind, result: &Result<()>) {
+    let (head, body) = match (result, kind) {
+        (Err(Error::Cancelled), _) => return,
+        (Ok(()), Kind::Install) => ("Download finished", format!("{title} is ready to play.")),
+        (Ok(()), Kind::Update) => ("Update finished", format!("{title} was updated.")),
+        (Ok(()), Kind::Verify) => ("Files checked", format!("{title} is ready to play.")),
+        (Err(e), Kind::Update) => ("Update failed", format!("{title}: {e}")),
+        (Err(e), _) => ("Download failed", format!("{title}: {e}")),
+    };
+    crate::notify::send(app, head, &body);
 }
 
 async fn run_job(

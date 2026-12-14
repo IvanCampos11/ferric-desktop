@@ -32,6 +32,10 @@ export const app = $state({
   updateProgress: null as UpdateProgress | null,
   /** The user chose "Later" for this version: hide the banner until the next one. */
   updateDismissed: null as string | null,
+  /** Set by Ctrl/Cmd+F; the library focuses its search box and clears it. */
+  focusSearch: false,
+  /** A game to start as soon as its page opens (Play from the context menu). */
+  autoPlay: null as string | null,
 });
 
 let toastId = 0;
