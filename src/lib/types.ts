@@ -181,6 +181,10 @@ export interface GameEntry {
   } | null;
   /** Runs through Proton/Wine (a Windows build on Linux). */
   compat: boolean;
+  /** When the game's first build was added to the server. */
+  added_at: string | null;
+  /** Size of the installed build, else of the one an install would pick. */
+  size: number;
 }
 
 export interface LibraryView {
@@ -306,10 +310,15 @@ export interface Settings {
   device_name: string;
   compat_tool: string | null;
   app_prereleases: boolean;
+  /** Desktop notifications while Ferric is in the background. */
+  notifications: boolean;
 }
 
 export type SettingsPatch = Partial<
-  Pick<Settings, 'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name' | 'app_prereleases'>
+  Pick<
+    Settings,
+    'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name' | 'app_prereleases' | 'notifications'
+  >
 > & {
   /** A tool id, or '' for automatic. */
   compat_tool?: string;

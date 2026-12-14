@@ -15,8 +15,10 @@ mod import;
 mod installs;
 mod launcher;
 mod library;
+mod notify;
 mod pairing;
 mod paths;
+mod playtime;
 mod saves;
 mod sessions;
 mod settings;
@@ -44,6 +46,7 @@ pub fn run() {
         // Used from Rust only; the webview has no permission to call them.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)

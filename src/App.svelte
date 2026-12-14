@@ -77,10 +77,21 @@
     !!app.update?.available && app.update.version !== app.updateDismissed,
   );
 
+  // Ctrl/Cmd+F: jump to the library search from anywhere.
+  function onKey(e: KeyboardEvent) {
+    if (!app.session?.signed_in || e.key.toLowerCase() !== 'f' || e.altKey || e.shiftKey) return;
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    if (app.view !== 'library' && app.view !== 'game') app.view = 'library';
+    app.focusSearch = true;
+  }
+
   const userName = $derived(
     app.session?.me?.user?.display_name ?? app.session?.me?.user?.username ?? null,
   );
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if loading}
   <div class="center muted">Loading…</div>

@@ -23,6 +23,8 @@ pub struct Settings {
     pub emulators: std::collections::BTreeMap<String, String>,
     /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
     pub app_prereleases: bool,
+    /// Desktop notifications for background events (see `notify`).
+    pub notifications: bool,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             device_name: default_device_name(),
             compat_tool: None,
             app_prereleases: false,
+            notifications: true,
             emulators: Default::default(),
         }
     }
@@ -51,6 +54,7 @@ pub struct SettingsPatch {
     /// A tool id, or `""` for automatic.
     pub compat_tool: Option<String>,
     pub app_prereleases: Option<bool>,
+    pub notifications: Option<bool>,
 }
 
 impl Settings {
@@ -77,6 +81,9 @@ impl Settings {
         }
         if let Some(p) = patch.app_prereleases {
             self.app_prereleases = p;
+        }
+        if let Some(n) = patch.notifications {
+            self.notifications = n;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

@@ -193,6 +193,8 @@ src-tauri/src/
   installs.rs      installs.json + install-folder ownership markers
   uploads.rs       Admin uploads: server-identical manifest, missing-blob sending, resume
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
+  playtime.rs      Adds a finished session to the cached playtime until the next refresh
+  notify.rs        Desktop notifications while the window is in the background
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
@@ -237,7 +239,7 @@ then call it from a view.
 - **The webview has almost no permissions** (`capabilities/default.json`): only
   the app's own commands and event listening. There's no filesystem, shell,
   opener or dialog access from JS. URLs and folders are opened by Rust commands
-  that take IDs, not paths.
+  that take IDs, not paths. Desktop notifications are sent from Rust too.
 - **Strict CSP:** scripts only from the app bundle, and the IPC is the only
   network access.
 - **Server input is untrusted.** Manifest paths, `removed` paths and launch

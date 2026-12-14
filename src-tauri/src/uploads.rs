@@ -1194,6 +1194,16 @@ fn spawn(
             Ok(f) => (true, None, Some(f.game_id), Some(f.version_id)),
             Err(e) => (false, (!paused).then(|| e.to_string()), None, None),
         };
+        let what = format!("{} {}", active.title, active.version_name);
+        match (&error, ok) {
+            (_, true) => crate::notify::send(
+                &app,
+                "Upload finished",
+                &format!("{what} is ready to download."),
+            ),
+            (Some(e), false) => crate::notify::send(&app, "Upload failed", &format!("{what}: {e}")),
+            (None, false) => {}
+        }
         let _ = app.emit(
             "uploads:finished",
             UploadDone {
