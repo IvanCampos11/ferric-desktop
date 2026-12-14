@@ -426,6 +426,9 @@ pub struct StartUpload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_game: Option<NewGame>,
     pub version: UploadVersion,
+    /// Only sent when set: older servers reject unknown fields.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_id: Option<String>,
     pub manifest: Manifest,
 }
 

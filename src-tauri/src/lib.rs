@@ -82,6 +82,7 @@ pub fn run() {
             commands::upload_targets,
             commands::upload_pick_dir,
             commands::upload_scan,
+            commands::upload_pick_file,
             commands::upload_start,
             commands::uploads_list,
             commands::upload_resume,

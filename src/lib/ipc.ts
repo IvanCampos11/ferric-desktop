@@ -86,6 +86,7 @@ export const ipc = {
 
   uploadTargets: () => invoke<UploadTargets>('upload_targets'),
   uploadPickDir: () => invoke<ScanSummary | null>('upload_pick_dir'),
+  uploadPickFile: () => invoke<ScanSummary | null>('upload_pick_file'),
   uploadStart: (request: StartUploadRequest) => invoke<string>('upload_start', { request }),
   uploads: () => invoke<UploadView[]>('uploads_list'),
   uploadResume: (id: string) => invoke<void>('upload_resume', { id }),

@@ -335,8 +335,11 @@ export interface ScanSummary {
   folder_name: string;
   file_count: number;
   total_size: number;
-  platform_guess: Platform;
+  platform_guess: Platform | '';
   launch_candidates: string[];
+  /** Set when a single game file was picked: only these files upload. */
+  only: string[];
+  title: string | null;
 }
 
 export interface UploadVersion {
@@ -353,6 +356,9 @@ export interface StartUploadRequest {
   game_id: string | null;
   new_game: { folder: string; title?: string; library_id?: string } | null;
   version: UploadVersion;
+  /** Upload only these files (relative to source_dir); empty = everything. */
+  only?: string[];
+  title_id?: string;
 }
 
 export type UploadPhase = 'hashing' | 'checking' | 'uploading' | 'finishing';
