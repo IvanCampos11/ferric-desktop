@@ -61,8 +61,9 @@ builds work, but only run native games.
   play through an emulator: Eden or Ryujinx (Switch), Dolphin (GameCube/Wii),
   RetroArch (the retro systems and PS1, with the right core), PPSSPP,
   DuckStation and PCSX2. Ferric finds them on `PATH` or as Flatpaks, or you
-  pick the program under Settings → Emulators. The version's launch file is
-  the game image. Cloud saves use each emulator's own layout: Eden's save
+  pick the program under Settings → Emulators. To upload one, use **Upload →
+  Choose game file…** and pick the ROM / ISO: only it (and a disc's `.cue`/`.bin`,
+  `.gdi` or `.m3u` files) is uploaded, and the form asks for the title ID. Cloud saves use each emulator's own layout: Eden's save
   folder for the game's title ID, Dolphin's GCI memory-card files and Wii save
   folders, RetroArch's `saves/<game>.*`, PPSSPP's `SAVEDATA`. Most need the
   game's **title ID** set on the server. Ryujinx, DuckStation and PCSX2

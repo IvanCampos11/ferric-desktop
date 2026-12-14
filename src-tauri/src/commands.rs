@@ -537,6 +537,20 @@ pub async fn upload_pick_dir(app: AppHandle) -> Result<Option<uploads::ScanSumma
     upload_scan(dir).await.map(Some)
 }
 
+/// Shows a file picker for a single console game image, then summarizes it.
+#[tauri::command]
+pub async fn upload_pick_file(app: AppHandle) -> Result<Option<uploads::ScanSummary>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_file(move |p| {
+        let _ = tx.send(p);
+    });
+    let picked = rx.await.map_err(|e| Error::Internal(e.to_string()))?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    tokio::task::spawn_blocking(move || uploads::summarize_file(&path).map(Some)).await?
+}
+
 /// Summarizes a folder: file count, size, platform guess, launch candidates.
 #[tauri::command]
 pub async fn upload_scan(dir: String) -> Result<uploads::ScanSummary> {
