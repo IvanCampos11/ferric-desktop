@@ -34,11 +34,14 @@ pub struct AppInfo {
     platform: &'static str,
     /// Prefix for artwork URLs (the custom protocol differs on Windows).
     asset_base: &'static str,
+    /// A tray icon is up (Linux needs libayatana-appindicator).
+    tray: bool,
 }
 
 #[tauri::command]
-pub fn app_info() -> AppInfo {
+pub fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
+        tray: crate::tray::available(&app),
         version: env!("CARGO_PKG_VERSION"),
         platform: library::host_platform(),
         asset_base: if cfg!(windows) {
@@ -338,6 +341,25 @@ pub fn downloads_get(state: St<'_>) -> DownloadsView {
     state.downloads.snapshot()
 }
 
+/// Pauses the active download and holds the queue.
+#[tauri::command]
+pub fn downloads_pause_all(app: AppHandle, state: St<'_>) {
+    state.downloads.pause_all();
+    let _ = app.emit("library:changed", ());
+}
+
+#[tauri::command]
+pub fn downloads_resume_all(app: AppHandle, state: St<'_>) {
+    state.downloads.resume_all();
+    let _ = app.emit("library:changed", ());
+}
+
+/// Quits even when closing the window would only hide it.
+#[tauri::command]
+pub async fn quit_app(app: AppHandle) {
+    crate::tray::quit(&app).await;
+}
+
 #[tauri::command]
 pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
     if state.running.is_running(&game_id) {
@@ -504,6 +526,9 @@ pub fn settings_get(state: St<'_>) -> Settings {
 #[tauri::command]
 pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> Result<Settings> {
     let before = state.settings();
+    if let Some(on) = patch.start_with_system {
+        crate::autostart::set(&app, on)?;
+    }
     let s = state.update_settings(|s| s.apply(patch))?;
     if s.beta != before.beta {
         let _ = app.emit("library:changed", ());

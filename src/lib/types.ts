@@ -85,6 +85,8 @@ export interface AppInfo {
   version: string;
   platform: Platform;
   asset_base: string;
+  /** A tray icon is up (on Linux it needs libayatana-appindicator). */
+  tray: boolean;
 }
 
 export interface Me {
@@ -295,6 +297,8 @@ export interface ActiveDownload {
 export interface DownloadsView {
   active: ActiveDownload | null;
   queued: { game_id: string; title: string; version_name: string }[];
+  /** "Pause all": nothing starts until resumed. */
+  paused: boolean;
 }
 
 export interface DownloadFinished {
@@ -323,6 +327,11 @@ export interface Settings {
   lan_upload_limit_mbps: number;
   /** 0 = any free port. */
   lan_port: number;
+  /** Closing the window hides it to the tray. */
+  close_to_tray: boolean;
+  start_with_system: boolean;
+  /** Stay in the tray on start. */
+  start_minimized: boolean;
 }
 
 export interface LanStatus {
@@ -344,6 +353,9 @@ export type SettingsPatch = Partial<
     | 'lan_share'
     | 'lan_upload_limit_mbps'
     | 'lan_port'
+    | 'close_to_tray'
+    | 'start_with_system'
+    | 'start_minimized'
   >
 > & {
   /** A tool id, or '' for automatic. */

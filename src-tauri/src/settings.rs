@@ -33,6 +33,12 @@ pub struct Settings {
     pub lan_upload_limit_mbps: u32,
     /// TCP port for sharing (0 = any free port).
     pub lan_port: u16,
+    /// Closing the window hides it to the tray (when there is one).
+    pub close_to_tray: bool,
+    /// Start Ferric when the user logs in.
+    pub start_with_system: bool,
+    /// When started with the system, stay in the tray instead of opening the window.
+    pub start_minimized: bool,
 }
 
 impl Default for Settings {
@@ -51,6 +57,9 @@ impl Default for Settings {
             lan_share: true,
             lan_upload_limit_mbps: 0,
             lan_port: 0,
+            close_to_tray: true,
+            start_with_system: false,
+            start_minimized: false,
             emulators: Default::default(),
         }
     }
@@ -71,6 +80,9 @@ pub struct SettingsPatch {
     pub lan_share: Option<bool>,
     pub lan_upload_limit_mbps: Option<u32>,
     pub lan_port: Option<u16>,
+    pub close_to_tray: Option<bool>,
+    pub start_with_system: Option<bool>,
+    pub start_minimized: Option<bool>,
 }
 
 impl Settings {
@@ -122,6 +134,14 @@ impl Settings {
                 )));
             }
             self.lan_port = port;
+        if let Some(v) = patch.close_to_tray {
+            self.close_to_tray = v;
+        }
+        if let Some(v) = patch.start_with_system {
+            self.start_with_system = v;
+        }
+        if let Some(v) = patch.start_minimized {
+            self.start_minimized = v;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

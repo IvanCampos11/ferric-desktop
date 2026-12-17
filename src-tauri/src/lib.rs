@@ -3,6 +3,7 @@
 mod api;
 mod artwork;
 mod auth;
+mod autostart;
 mod cloudsaves;
 mod commands;
 mod compat;
@@ -24,6 +25,7 @@ mod saves;
 mod sessions;
 mod settings;
 mod state;
+mod tray;
 mod updates;
 mod uploads;
 
@@ -34,11 +36,12 @@ pub fn run() {
     tauri::Builder::default()
         // Must be first: a second launch just focuses the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            tray::show_window(app);
         }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![tray::AUTOSTART_ARG]),
+        ))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -51,6 +54,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
         .manage(lan::Lan::default())
+        .manage(tray::Tray::default())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
@@ -60,7 +64,22 @@ pub fn run() {
             sessions::reattach(app.handle().clone());
             lan::apply(app.handle());
             lan::start_backfill(app.handle().clone());
+            tray::setup(app.handle());
+            autostart::sync(app.handle());
+            // The window starts hidden (see tauri.conf.json) so a start in
+            // the tray doesn't flash it.
+            if !tray::start_hidden(app.handle()) {
+                tray::show_window(app.handle());
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && tray::hides_on_close(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -75,6 +94,9 @@ pub fn run() {
             commands::verify_game,
             commands::cancel_download,
             commands::downloads_get,
+            commands::downloads_pause_all,
+            commands::downloads_resume_all,
+            commands::quit_app,
             commands::uninstall_game,
             commands::launch_game,
             commands::saves_resolve,

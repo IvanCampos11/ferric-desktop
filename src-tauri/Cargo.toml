@@ -15,7 +15,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
 # The XDG desktop portal gives the desktop's native file dialog (KDE, GNOME...)
 # instead of GTK's own chooser, which also spams GLib-CRITICAL warnings on
 # GLib 2.76+.

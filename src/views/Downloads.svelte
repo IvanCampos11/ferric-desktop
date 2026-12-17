@@ -6,7 +6,7 @@
   import ProgressBar from '../components/ProgressBar.svelte';
   import UpdateAllButton from '../components/UpdateAllButton.svelte';
 
-  let view = $state<DownloadsView>({ active: null, queued: [] });
+  let view = $state<DownloadsView>({ active: null, queued: [], paused: false });
   let games = $state<GameEntry[]>([]);
 
   $effect(() => {
@@ -29,10 +29,21 @@
 <div class="page">
   <div class="heading">
     <h1>Downloads</h1>
-    <UpdateAllButton {games} />
+    <div class="actions">
+      {#if view.paused}
+        <button onclick={() => attempt(ipc.resumeAllDownloads)}>Resume all</button>
+      {:else if active || view.queued.length}
+        <button onclick={() => attempt(ipc.pauseAllDownloads)}>Pause all</button>
+      {/if}
+      <UpdateAllButton {games} />
+    </div>
   </div>
 
-  {#if !active && view.queued.length === 0}
+  {#if view.paused}
+    <p class="muted paused">Downloads are paused. Nothing starts until you resume.</p>
+  {/if}
+
+  {#if !active && view.queued.length === 0 && !view.paused}
     <p class="muted empty">Nothing downloading.</p>
   {/if}
 
@@ -80,6 +91,13 @@
   }
   h1 {
     margin-bottom: 24px;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+  .paused {
+    margin-bottom: 16px;
   }
   h3 {
     margin: 28px 0 12px;
