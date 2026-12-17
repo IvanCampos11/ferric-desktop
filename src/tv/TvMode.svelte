@@ -274,18 +274,14 @@
   }
 
   /* Buttons sized for the couch, with a focus ring you can see from there. */
-  .tv :global(button),
-  :global([data-tv-scope]) :global(button) {
+  :global([data-tv-scope] button:not(.tile)) {
     font-size: 1em;
     padding: 0.55em 1.1em;
     border-radius: 0.4em;
   }
-  :global([data-tv-scope]) :global(button[data-tv]:focus) {
+  :global([data-tv-scope] button[data-tv]:not(.tile):focus) {
     outline: 0.18em solid var(--accent);
     outline-offset: 0.15em;
-  }
-  :global([data-tv-scope]) :global(button.tile[data-tv]:focus) {
-    outline: none;
   }
   @media (prefers-reduced-motion: reduce) {
     main {
