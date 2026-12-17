@@ -252,9 +252,6 @@
 </div>
 
 <style>
-  .indent {
-    margin-left: 26px;
-  }
   .check {
     display: flex;
     gap: 8px;
