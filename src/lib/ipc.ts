@@ -100,6 +100,12 @@ export const ipc = {
   updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
   lanStatus: () => invoke<LanStatus>('lan_status'),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
+  quit: () => invoke<void>('quit_app'),
+
+  /** Launched with `--tv` or Settings → Start in TV mode. */
+  tvStart: () => invoke<boolean>('tv_start'),
+  tvFullscreen: (on: boolean) => invoke<void>('tv_fullscreen', { on }),
+  tvFocus: () => invoke<void>('tv_focus'),
 };
 
 interface EventMap {
@@ -117,6 +123,8 @@ interface EventMap {
   'uploads:finished': UploadDone;
   /** An upload being prepared got its id from the server. */
   'uploads:changed': null;
+  /** Another launch asked for TV mode (`--tv`). */
+  'tv:enter': null;
 }
 
 export function on<K extends keyof EventMap>(
