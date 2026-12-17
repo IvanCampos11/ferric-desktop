@@ -68,6 +68,21 @@ builds work, but only run native games.
   folders, RetroArch's `saves/<game>.*`, PPSSPP's `SAVEDATA`. Most need the
   game's **title ID** set on the server. Ryujinx, DuckStation and PCSX2
   saves stay local for now (their saves aren't stored per game).
+- **Tray icon and background mode.** The tray menu opens Ferric, launches one
+  of the last five games you played, shows the active download's progress,
+  pauses or resumes all downloads, and quits. Closing the window keeps Ferric
+  running in the tray (Settings → Background → *Keep running in the tray when
+  closed*), so downloads continue and running games stay tracked. *Quit* stops
+  downloads after saving their progress (they resume where they stopped) and
+  exits; a game that's still running is picked up again on the next start, as
+  before. Optional: *Start with the system*, and *Start minimized in the tray*
+  for that login start. Opening Ferric again while it runs shows its window.
+  On Linux the tray needs `libayatana-appindicator` (Debian/Ubuntu:
+  `libayatana-appindicator3-1`, Fedora: `libayatana-appindicator-gtk3`, Arch:
+  `libayatana-appindicator`); the AppImage bundles it. Without it there's no
+  tray and closing the window quits. GNOME shows tray icons only with the
+  AppIndicator extension; without it, start Ferric again from the app menu to
+  bring the window back.
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -149,7 +164,8 @@ FERRIC_GIT=1 makepkg -si   # or the v$pkgver tag from GitHub (bump pkgver first)
 It installs `/usr/bin/ferric-desktop`, a desktop entry and icons, and pulls in
 `webkit2gtk-4.1` and `xdg-desktop-portal`. Optional: your desktop's portal
 backend (`xdg-desktop-portal-kde` on Plasma), KWallet or GNOME Keyring for the
-sign-in token, and `umu-launcher` / `proton-ge-custom` for Windows games.
+sign-in token, `libayatana-appindicator` for the tray icon, and `umu-launcher` /
+`proton-ge-custom` for Windows games.
 Remove it with `sudo pacman -R ferric-desktop`; your data stays in
 `~/.local/share/dev.ferric.desktop`.
 
@@ -195,6 +211,8 @@ src-tauri/src/
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
   playtime.rs      Adds a finished session to the cached playtime until the next refresh
   notify.rs        Desktop notifications while the window is in the background
+  tray.rs          Tray icon and menu, hide-on-close, Quit
+  autostart.rs     "Start with the system" login entry
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
@@ -213,7 +231,8 @@ src/
 then call it from a view.
 
 **Events** (Rust → UI): `downloads:progress`, `downloads:finished`,
-`library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`.
+`library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`,
+`tray:open-game` (a game started from the tray needs its page).
 
 ### Where data lives
 

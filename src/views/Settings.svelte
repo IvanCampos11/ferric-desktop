@@ -171,6 +171,48 @@
     </section>
 
     <section>
+      <h3>Background</h3>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input
+              type="checkbox"
+              disabled={!app.info?.tray}
+              checked={settings.close_to_tray && !!app.info?.tray}
+              onchange={(e) => save({ close_to_tray: e.currentTarget.checked })}
+            />
+            Keep running in the tray when closed
+          </label>
+          <p class="muted small">
+            {#if app.info?.tray}
+              Downloads keep going and games stay tracked. Quit from the tray icon's menu.
+            {:else}
+              No system tray is available, so closing the window quits Ferric. On Linux, install
+              <code>libayatana-appindicator</code> and restart Ferric.
+            {/if}
+          </p>
+        </div>
+      </div>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.start_with_system} onchange={(e) => save({ start_with_system: e.currentTarget.checked })} />
+            Start with the system
+          </label>
+          <label class="check small indent">
+            <input
+              type="checkbox"
+              disabled={!settings.start_with_system || !app.info?.tray}
+              checked={settings.start_minimized}
+              onchange={(e) => save({ start_minimized: e.currentTarget.checked })}
+            />
+            Start minimized in the tray
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section>
       <h3>Updates</h3>
       <div class="field">
         <div>
@@ -210,6 +252,9 @@
 </div>
 
 <style>
+  .indent {
+    margin-left: 26px;
+  }
   .check {
     display: flex;
     gap: 8px;
