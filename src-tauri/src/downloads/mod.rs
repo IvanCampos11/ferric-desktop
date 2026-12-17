@@ -10,6 +10,8 @@
 mod e2e_tests;
 mod engine;
 mod journal;
+#[cfg(test)]
+mod queue_tests;
 mod transfer;
 
 use std::{
@@ -115,12 +117,16 @@ struct Active {
     req: Request,
     cancel: CancellationToken,
     progress: Arc<Progress>,
+    /// Stopped by "Pause all": goes back to the front of the queue.
+    requeue: bool,
 }
 
 #[derive(Default)]
 struct Inner {
     queue: VecDeque<Request>,
     active: Option<Active>,
+    /// "Pause all": nothing new starts until resumed.
+    paused: bool,
 }
 
 #[derive(Default)]
@@ -152,6 +158,7 @@ pub struct QueuedView {
 pub struct DownloadsView {
     pub active: Option<ActiveView>,
     pub queued: Vec<QueuedView>,
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -180,7 +187,8 @@ impl Downloads {
     /// Cancels an active job (it can be resumed later) or drops a queued one.
     pub fn cancel(&self, game_id: &str) -> bool {
         let mut inner = self.inner.lock();
-        if let Some(a) = inner.active.as_ref().filter(|a| a.req.game.id == game_id) {
+        if let Some(a) = inner.active.as_mut().filter(|a| a.req.game.id == game_id) {
+            a.requeue = false;
             a.cancel.cancel();
             return true;
         }
@@ -194,6 +202,32 @@ impl Downloads {
         inner.queue.clear();
         if let Some(a) = &inner.active {
             a.cancel.cancel();
+        }
+    }
+
+    /// Stops the active job (it resumes from its journal later) and holds
+    /// the queue until `resume_all`.
+    pub fn pause_all(&self) {
+        let mut inner = self.inner.lock();
+        inner.paused = true;
+        if let Some(a) = &mut inner.active {
+            a.requeue = true;
+            a.cancel.cancel();
+        }
+    }
+
+    pub fn resume_all(&self) {
+        self.inner.lock().paused = false;
+        self.wake.notify_one();
+    }
+
+    /// For quitting: cancels everything, then waits (up to `timeout`) for the
+    /// active job to write and journal what it already downloaded.
+    pub async fn stop_and_wait(&self, timeout: Duration) {
+        self.cancel_all();
+        let deadline = Instant::now() + timeout;
+        while self.inner.lock().active.is_some() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
 
@@ -214,6 +248,7 @@ impl Downloads {
                     version_name: r.target.display_name().to_string(),
                 })
                 .collect(),
+            paused: inner.paused,
         }
     }
 
@@ -221,11 +256,17 @@ impl Downloads {
         loop {
             {
                 let mut inner = self.inner.lock();
-                if let Some(req) = inner.queue.pop_front() {
+                let next = if inner.paused {
+                    None
+                } else {
+                    inner.queue.pop_front()
+                };
+                if let Some(req) = next {
                     let active = Active {
                         req: req.clone(),
                         cancel: CancellationToken::new(),
                         progress: Arc::new(Progress::new()),
+                        requeue: false,
                     };
                     let out = (req, active.cancel.clone(), active.progress.clone());
                     inner.active = Some(active);
@@ -236,8 +277,12 @@ impl Downloads {
         }
     }
 
-    fn finish(&self) {
-        self.inner.lock().active = None;
+    /// Ends the active job. A job stopped by `pause_all` goes back in line.
+    fn finish(&self, cancelled: bool) {
+        let mut inner = self.inner.lock();
+        if let Some(a) = inner.active.take().filter(|a| cancelled && a.requeue) {
+            inner.queue.push_front(a.req);
+        }
     }
 
     fn active_view(&self) -> Option<ActiveView> {
@@ -312,7 +357,9 @@ pub fn start_worker(app: AppHandle) {
 
             let result = run_job(&app, &state, &req, &cancel, &progress).await;
             stop_emitter.cancel();
-            state.downloads.finish();
+            state
+                .downloads
+                .finish(matches!(result, Err(Error::Cancelled)));
             notify_finished(
                 &app,
                 req.game.display_title(),

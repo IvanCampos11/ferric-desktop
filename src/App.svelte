@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ipc, on } from './lib/ipc';
-  import { app, attempt, signedOut, toast, type View } from './lib/state.svelte';
+  import { app, attempt, openGame, signedOut, toast, type View } from './lib/state.svelte';
   import Toasts from './components/Toasts.svelte';
   import Pair from './views/Pair.svelte';
   import Library from './views/Library.svelte';
@@ -30,6 +30,10 @@
         toast('This device was signed out. Pair it again to continue.', true);
       }),
       on('game:error', (e) => toast(e.message, true)),
+      on('tray:open-game', (id) => {
+        app.autoPlay = id;
+        openGame(id);
+      }),
       on('update:available', (u) => (app.update = u)),
       on('update:progress', (p) => (app.updateProgress = p)),
       on('uploads:progress', (p) => (app.uploads[p.id] = p)),

@@ -65,6 +65,8 @@ export const ipc = {
   verify: (gameId: string) => invoke<void>('verify_game', { gameId }),
   cancelDownload: (gameId: string) => invoke<void>('cancel_download', { gameId }),
   downloads: () => invoke<DownloadsView>('downloads_get'),
+  pauseAllDownloads: () => invoke<void>('downloads_pause_all'),
+  resumeAllDownloads: () => invoke<void>('downloads_resume_all'),
   uninstall: (gameId: string) => invoke<void>('uninstall_game', { gameId }),
 
   /** Syncs cloud saves first (unless `skipSync`); a conflict means nothing started. */
@@ -107,6 +109,8 @@ interface EventMap {
   'library:changed': null;
   'session:expired': null;
   'game:error': { game_id: string; message: string };
+  /** A game started from the tray needs its page (to pick which saves to keep). */
+  'tray:open-game': string;
   'uploads:progress': UploadProgress;
   'uploads:finished': UploadDone;
   /** An upload being prepared got its id from the server. */

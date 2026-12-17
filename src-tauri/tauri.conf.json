@@ -18,7 +18,8 @@
         "width": 1200,
         "height": 760,
         "minWidth": 880,
-        "minHeight": 560
+        "minHeight": 560,
+        "visible": false
       }
     ],
     "security": {
@@ -59,7 +60,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "linux": {
+      "deb": { "recommends": ["libayatana-appindicator3-1"] },
+      "rpm": { "recommends": ["libayatana-appindicator-gtk3"] }
+    }
   },
   "plugins": {
     "updater": {
