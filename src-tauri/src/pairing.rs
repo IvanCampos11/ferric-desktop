@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    api::{normalize_server_url, ApiClient, PairPoll},
+    api::{normalize_server_url, ApiClient, Compat, CompatStatus, PairPoll},
     auth,
     error::{Error, Result},
     library::{host_platform, LibraryCache},
@@ -45,9 +45,29 @@ struct PairFinished {
     message: Option<String>,
 }
 
+/// Stops pairing early when `/info` says this app and the server can't work
+/// together. Anything else (an older server's `404`, a network hiccup) is left
+/// for `pair/start` to report.
+async fn refuse_incompatible(api: &ApiClient) -> Result<()> {
+    let Ok(Some(info)) = api.info().await else {
+        return Ok(());
+    };
+    if !info.is_ferric() {
+        return Err(Error::invalid(
+            "That server doesn't look like a Ferric server.",
+        ));
+    }
+    let compat = Compat::evaluate(Some(&info), None, env!("CARGO_PKG_VERSION"));
+    match compat.message {
+        Some(message) if compat.status != CompatStatus::Ok => Err(Error::invalid(message)),
+        _ => Ok(()),
+    }
+}
+
 pub async fn start(app: AppHandle, server_input: &str, device_name: &str) -> Result<PairInfo> {
     let server = normalize_server_url(server_input)?;
     let api = ApiClient::new(&server, None)?;
+    refuse_incompatible(&api).await?;
     let resp = api
         .pair_start(device_name, host_platform())
         .await
