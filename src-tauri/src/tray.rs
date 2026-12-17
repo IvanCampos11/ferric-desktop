@@ -391,7 +391,7 @@ pub fn recent_games<'a>(records: impl Iterator<Item = &'a InstallRecord>, n: usi
             Some((at, r))
         })
         .collect();
-    played.sort_by(|a, b| b.0.cmp(&a.0));
+    played.sort_by_key(|p| std::cmp::Reverse(p.0));
     played
         .into_iter()
         .take(n)

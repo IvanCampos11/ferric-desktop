@@ -221,10 +221,6 @@ impl Downloads {
         self.wake.notify_one();
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.inner.lock().paused
-    }
-
     /// For quitting: cancels everything, then waits (up to `timeout`) for the
     /// active job to write and journal what it already downloaded.
     pub async fn stop_and_wait(&self, timeout: Duration) {
