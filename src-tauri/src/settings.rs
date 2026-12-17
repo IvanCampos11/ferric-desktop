@@ -134,6 +134,7 @@ impl Settings {
                 )));
             }
             self.lan_port = port;
+        }
         if let Some(v) = patch.close_to_tray {
             self.close_to_tray = v;
         }
