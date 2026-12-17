@@ -105,6 +105,7 @@ impl BlobIndex {
         self.0.get(sha256)
     }
 
+    #[cfg(test)]
     pub fn count(&self) -> usize {
         self.0.len()
     }
