@@ -91,12 +91,10 @@ pub fn hides_on_close(app: &AppHandle) -> bool {
     available(app) && app.state::<AppState>().settings().close_to_tray
 }
 
-/// Whether to stay in the tray on this start (started at login with
-/// "Start minimized" on).
+/// Whether to stay in the tray on this start ("Start minimized" on and a
+/// tray to come back from).
 pub fn start_hidden(app: &AppHandle) -> bool {
-    let s = app.state::<AppState>().settings();
-    let at_login = std::env::args().any(|a| a == AUTOSTART_ARG);
-    at_login && s.start_with_system && s.start_minimized && available(app)
+    app.state::<AppState>().settings().start_minimized && available(app)
 }
 
 pub fn show_window(app: &AppHandle) {

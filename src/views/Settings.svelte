@@ -199,10 +199,10 @@
             <input type="checkbox" checked={settings.start_with_system} onchange={(e) => save({ start_with_system: e.currentTarget.checked })} />
             Start with the system
           </label>
-          <label class="check small indent">
+          <label class="check small">
             <input
               type="checkbox"
-              disabled={!settings.start_with_system || !app.info?.tray}
+              disabled={!app.info?.tray}
               checked={settings.start_minimized}
               onchange={(e) => save({ start_minimized: e.currentTarget.checked })}
             />

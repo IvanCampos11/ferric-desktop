@@ -76,7 +76,7 @@ builds work, but only run native games.
   downloads after saving their progress (they resume where they stopped) and
   exits; a game that's still running is picked up again on the next start, as
   before. Optional: *Start with the system*, and *Start minimized in the tray*
-  for that login start. Opening Ferric again while it runs shows its window.
+  (every start, including at login). Opening Ferric again while it runs shows its window.
   On Linux the tray needs `libayatana-appindicator` (Debian/Ubuntu:
   `libayatana-appindicator3-1`, Fedora: `libayatana-appindicator-gtk3`, Arch:
   `libayatana-appindicator`); the AppImage bundles it. Without it there's no
