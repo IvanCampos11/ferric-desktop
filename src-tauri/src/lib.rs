@@ -26,6 +26,7 @@ mod sessions;
 mod settings;
 mod state;
 mod tray;
+mod tv;
 mod updates;
 mod uploads;
 
@@ -35,8 +36,9 @@ pub fn run() {
     raise_open_file_limit();
     tauri::Builder::default()
         // Must be first: a second launch just focuses the existing window.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             tray::show_window(app);
+            tv::on_second_launch(app, &args);
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -55,6 +57,7 @@ pub fn run() {
         .manage(updates::Pending::default())
         .manage(lan::Lan::default())
         .manage(tray::Tray::default())
+        .manage(tv::TvLaunch::from_env())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
@@ -130,6 +133,9 @@ pub fn run() {
             updates::update_check,
             updates::update_install,
             updates::update_open_page,
+            tv::tv_start,
+            tv::tv_fullscreen,
+            tv::tv_focus,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferric");

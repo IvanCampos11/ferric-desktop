@@ -92,6 +92,19 @@ builds work, but only run native games.
   tray and closing the window quits. GNOME shows tray icons only with the
   AppIndicator extension; without it, start Ferric again from the app menu to
   bring the window back.
+- **TV mode.** A fullscreen library for a TV, Steam Deck or handheld, driven
+  with a controller or the keyboard: big cover rows (Recently played,
+  Installed, All games, Consoles), a game page with Play / Install / Update /
+  Uninstall and download progress, and a Start menu with downloads, *Start in
+  TV mode* and *Exit TV mode*. Open it with the *TV mode* button at the top,
+  Settings → TV mode → *Start in TV mode*, or by starting Ferric with `--tv`
+  (handy as a non-Steam game entry in Steam). Controls: D-pad or left stick
+  to move, A to select, B to go back, Start (☰) for the menu, LB/RB to jump
+  between rows; on a keyboard, the arrow keys, Enter, Esc (also opens the menu
+  on the home screen), F1 for the menu and Page Up/Down. While a game runs,
+  the controller belongs to the game; Ferric comes back to the front when it
+  exits. Controllers go through the webview's Gamepad API: on Linux that
+  needs a WebKitGTK built with gamepad support (libmanette).
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -193,6 +206,7 @@ npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 cd src-tauri && cargo test   # Rust tests, including end-to-end download tests
 npm run check                # type-check the UI
+npm test                     # UI logic tests (TV mode navigation), Node's built-in runner
 ```
 
 ## How it's organized
@@ -228,6 +242,7 @@ src-tauri/src/
   playtime.rs      Adds a finished session to the cached playtime until the next refresh
   notify.rs        Desktop notifications while the window is in the background
   tray.rs          Tray icon and menu, hide-on-close, Quit
+  tv.rs            TV mode: --tv argument, start setting, fullscreen
   autostart.rs     "Start with the system" login entry
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
@@ -240,6 +255,9 @@ src/
   lib/types.ts     TypeScript mirrors of the Rust types
   lib/state.svelte.ts  Global UI state, toasts, artwork URLs
   views/           Pair, Library, GameDetail, Downloads, Settings
+  tv/              TV mode: screens, gamepad polling, spatial focus (spatial.ts)
+
+tests/             Node tests for the UI's pure logic (npm test)
 ```
 
 **Adding a feature** usually means: write the logic in a Rust module, expose it in
@@ -248,7 +266,8 @@ then call it from a view.
 
 **Events** (Rust → UI): `downloads:progress`, `downloads:finished`,
 `library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`,
-`tray:open-game` (a game started from the tray needs its page).
+`tray:open-game` (a game started from the tray needs its page), `tv:enter`
+(another launch asked for TV mode).
 
 ### Where data lives
 

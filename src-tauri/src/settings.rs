@@ -39,6 +39,8 @@ pub struct Settings {
     pub start_with_system: bool,
     /// When started with the system, stay in the tray instead of opening the window.
     pub start_minimized: bool,
+    /// Open the fullscreen TV mode instead of the normal window.
+    pub start_in_tv: bool,
 }
 
 impl Default for Settings {
@@ -60,6 +62,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_with_system: false,
             start_minimized: false,
+            start_in_tv: false,
             emulators: Default::default(),
         }
     }
@@ -83,6 +86,7 @@ pub struct SettingsPatch {
     pub close_to_tray: Option<bool>,
     pub start_with_system: Option<bool>,
     pub start_minimized: Option<bool>,
+    pub start_in_tv: Option<bool>,
 }
 
 impl Settings {
@@ -143,6 +147,9 @@ impl Settings {
         }
         if let Some(v) = patch.start_minimized {
             self.start_minimized = v;
+        }
+        if let Some(v) = patch.start_in_tv {
+            self.start_in_tv = v;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

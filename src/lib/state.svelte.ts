@@ -36,6 +36,8 @@ export const app = $state({
   focusSearch: false,
   /** A game to start as soon as its page opens (Play from the context menu). */
   autoPlay: null as string | null,
+  /** The fullscreen, controller-driven TV mode is showing (src/tv). */
+  tv: false,
 });
 
 let toastId = 0;

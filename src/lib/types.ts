@@ -332,6 +332,8 @@ export interface Settings {
   start_with_system: boolean;
   /** Stay in the tray on start. */
   start_minimized: boolean;
+  /** Open TV mode on start. */
+  start_in_tv: boolean;
 }
 
 export interface LanStatus {
@@ -356,6 +358,7 @@ export type SettingsPatch = Partial<
     | 'close_to_tray'
     | 'start_with_system'
     | 'start_minimized'
+    | 'start_in_tv'
   >
 > & {
   /** A tool id, or '' for automatic. */

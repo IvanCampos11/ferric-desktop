@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ipc } from '../lib/ipc';
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
+  import { enterTv } from '../tv/mode';
   import type { CompatToolsView, EmulatorView, LanStatus, Settings, SettingsPatch } from '../lib/types';
 
   let settings = $state<Settings | null>(null);
@@ -286,6 +287,23 @@
             Start minimized in the tray
           </label>
         </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>TV mode</h3>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.start_in_tv} onchange={(e) => save({ start_in_tv: e.currentTarget.checked })} />
+            Start in TV mode
+          </label>
+          <p class="muted small">
+            Opens Ferric fullscreen, ready for a controller. Start Ferric with <code>--tv</code> to do this from a
+            single shortcut (for example a non-Steam game entry). Leave TV mode with the Start button → Exit TV mode.
+          </p>
+        </div>
+        <button onclick={enterTv}>Open TV mode</button>
       </div>
     </section>
 
