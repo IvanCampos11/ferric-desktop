@@ -512,6 +512,8 @@ mod tests {
                 done_bytes: done,
                 total_bytes: total,
                 bytes_per_sec: speed,
+                lan_bytes: 0,
+                server_bytes: done,
             }),
             queued: (0..queued)
                 .map(|i| QueuedView {
