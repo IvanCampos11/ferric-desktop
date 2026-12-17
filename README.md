@@ -16,6 +16,15 @@ builds work, but only run native games.
 - **Fast, safe downloads.** Chunks download in parallel and each SHA-256 is checked
   before it's written. Downloads pause and resume, and survive a crash or reboot.
 - **Delta updates.** Only changed chunks are downloaded.
+- **Downloads from other PCs on your network.** When another Ferric on the
+  same local network has the exact version installed, chunks and packs come
+  from it instead of the server, each one checked against the server's
+  manifest hash. A PC that sends bad data or stalls isn't used again for that
+  download, and its blobs come from the server. The Downloads page shows how
+  much came from the network and how much from the server. Both directions can
+  be turned off under Settings → Local network (both on by default), with an
+  upload speed limit and a fixed port for sharing. Firewalls need to allow UDP
+  47652 (finding PCs) and the sharing TCP port in both directions.
 - **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
 - **Beta channel opt-in and rollback** to any older version. Picking an older
   version pins it.
@@ -190,6 +199,13 @@ src-tauri/src/
     transfer.rs    Download pipeline: parallel fetchers → parallel disk writers
     journal.rs     Resume journal of verified chunks
     e2e_tests.rs   Engine tests against a mock server
+  lan/
+    mod.rs         Sharing on/off, finding peers for a download, kept manifests
+    proto.rs       Discovery messages, per-version keys and proofs
+    server.rs      Answers discovery and serves blobs (read-only HTTP)
+    peers.rs       Discovery and fetching from peers, with verification
+    share.rs       Blob index of an installed version; packs rebuilt from files
+    tests.rs       Two clients on loopback: proofs, tampering, server fallback
   installs.rs      installs.json + install-folder ownership markers
   uploads.rs       Admin uploads: server-identical manifest, missing-blob sending, resume
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
@@ -227,6 +243,7 @@ then call it from a view.
 | Cloud save sync state (`synced_id`, fingerprint per game) | `<data dir>/dev.ferric.desktop/cloud_saves.json` |
 | Local saves backed up before a cloud restore (last 3 per game) | `<data dir>/dev.ferric.desktop/save-backups/<hash>/` |
 | Unfinished uploads started here (to resume) | `<data dir>/dev.ferric.desktop/uploads/` |
+| Manifests of installed versions, for sharing on the network | `<data dir>/dev.ferric.desktop/lan/` |
 | Extra Proton builds (optional) | `<data dir>/dev.ferric.desktop/compatibilitytools.d/` |
 | Client token | OS keychain, service `dev.ferric.desktop`, one entry per server URL |
 | Games | `~/Games/Ferric/<slug>/` by default (configurable) |
@@ -247,6 +264,21 @@ then call it from a view.
   Windows names. Symlinks are never followed. Chunk sizes and counts are checked
   against the manifest, and every chunk's hash is verified before it touches
   disk.
+- **Sharing on the local network** (`src-tauri/src/lan/`). Clients never send
+  the server token or any secret to each other. Each version gets its own key,
+  `SHA-256(server URL, version ID, manifest digest)`, which only clients that
+  fetched that version's manifest from the same server can compute. Discovery
+  queries, answers and blob requests carry an HMAC made with it (blob requests
+  also a timestamp, valid for 5 minutes), so a PC only answers clients that
+  know the exact version, and a client only uses PCs that have it. A request
+  must name the version, and only blobs of that version's manifest are served,
+  only from versions that are fully installed (no download, update or repair in
+  progress). Blobs are hashed before they're sent and again when they arrive:
+  a peer's bytes are never written unless they match the server's hash. Only
+  private, link-local and loopback addresses are answered, at most 4 requests
+  at a time, read-only, with no directory listing. Discovery and transfers are
+  plain IPv4 UDP broadcast and HTTP on the local network; nothing goes through
+  the internet.
 - **Uninstall only deletes folders Ferric created**, identified by a
   `.ferric-install` marker containing the game ID.
 - **Repair never deletes saves** stored inside the install folder (`{game}/...`

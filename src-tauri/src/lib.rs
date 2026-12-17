@@ -13,6 +13,7 @@ mod fsutil;
 mod hostenv;
 mod import;
 mod installs;
+mod lan;
 mod launcher;
 mod library;
 mod notify;
@@ -49,6 +50,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
+        .manage(lan::Lan::default())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
@@ -56,6 +58,8 @@ pub fn run() {
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
             sessions::reattach(app.handle().clone());
+            lan::apply(app.handle());
+            lan::start_backfill(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -93,6 +97,7 @@ pub fn run() {
             commands::upload_cancel,
             commands::settings_get,
             commands::settings_update,
+            commands::lan_status,
             commands::pick_library_dir,
             emulators::emulators_get,
             emulators::emulator_pick,

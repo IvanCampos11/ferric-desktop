@@ -137,6 +137,7 @@ async fn run(server: &MockServer, dir: &Path, version: &str, kind: Kind, from: O
         reset_journal: kind == Kind::Verify,
         protected: &GlobSet::empty(),
         max_parallel: 4,
+        lan: None,
         cancel: &CancellationToken::new(),
         progress: &Arc::new(Progress::new()),
     })
@@ -377,6 +378,7 @@ async fn bench_install() {
         reset_journal: true,
         protected: &GlobSet::empty(),
         max_parallel: 4,
+        lan: None,
         cancel: &CancellationToken::new(),
         progress: &progress,
     })
@@ -476,6 +478,7 @@ async fn install_from(url: &str, dir: &Path) {
         reset_journal: true,
         protected: &GlobSet::empty(),
         max_parallel: 4,
+        lan: None,
         cancel: &CancellationToken::new(),
         progress: &Arc::new(Progress::new()),
     })
@@ -602,6 +605,7 @@ async fn refuses_unknown_manifest_format() {
         reset_journal: true,
         protected: &GlobSet::empty(),
         max_parallel: 4,
+        lan: None,
         cancel: &CancellationToken::new(),
         progress: &Arc::new(Progress::new()),
     })

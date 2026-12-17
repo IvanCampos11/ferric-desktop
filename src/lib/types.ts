@@ -287,6 +287,9 @@ export interface ActiveDownload {
   done_bytes: number;
   total_bytes: number;
   bytes_per_sec: number;
+  /** Downloaded from other PCs on the network / from the server, this job. */
+  lan_bytes: number;
+  server_bytes: number;
 }
 
 export interface DownloadsView {
@@ -312,12 +315,35 @@ export interface Settings {
   app_prereleases: boolean;
   /** Desktop notifications while Ferric is in the background. */
   notifications: boolean;
+  /** Download from other PCs on the network that have the version. */
+  lan_download: boolean;
+  /** Share installed games with other PCs on the network. */
+  lan_share: boolean;
+  /** MB/s, 0 = no limit. */
+  lan_upload_limit_mbps: number;
+  /** 0 = any free port. */
+  lan_port: number;
+}
+
+export interface LanStatus {
+  sharing: boolean;
+  port: number | null;
+  error: string | null;
 }
 
 export type SettingsPatch = Partial<
   Pick<
     Settings,
-    'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name' | 'app_prereleases' | 'notifications'
+    | 'library_dir'
+    | 'beta'
+    | 'max_parallel_downloads'
+    | 'device_name'
+    | 'app_prereleases'
+    | 'notifications'
+    | 'lan_download'
+    | 'lan_share'
+    | 'lan_upload_limit_mbps'
+    | 'lan_port'
   >
 > & {
   /** A tool id, or '' for automatic. */

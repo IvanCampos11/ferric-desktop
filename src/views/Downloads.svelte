@@ -52,6 +52,11 @@
         {/if}
       </div>
       <ProgressBar value={percent(active.done_bytes, active.total_bytes)} />
+      {#if active.lan_bytes > 0}
+        <div class="muted small">
+          {bytes(active.lan_bytes)} from other PCs on your network · {bytes(active.server_bytes)} from the server
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -103,6 +108,9 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
+  }
+  .small {
+    font-size: 12px;
   }
   .title {
     color: var(--text);

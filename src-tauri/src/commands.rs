@@ -503,12 +503,24 @@ pub fn settings_get(state: St<'_>) -> Settings {
 
 #[tauri::command]
 pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> Result<Settings> {
-    let beta_before = state.settings().beta;
+    let before = state.settings();
     let s = state.update_settings(|s| s.apply(patch))?;
-    if s.beta != beta_before {
+    if s.beta != before.beta {
         let _ = app.emit("library:changed", ());
     }
+    if (s.lan_share, s.lan_port) != (before.lan_share, before.lan_port) {
+        crate::lan::apply(&app);
+    }
+    if s.lan_share && !before.lan_share {
+        crate::lan::start_backfill(app.clone());
+    }
     Ok(s)
+}
+
+/// Whether this PC is sharing games on the network, and on which port.
+#[tauri::command]
+pub fn lan_status(app: AppHandle) -> crate::lan::Status {
+    crate::lan::status(&app)
 }
 
 /// Shows a native folder picker. Returns `None` if the user cancelled.

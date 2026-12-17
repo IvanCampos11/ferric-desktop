@@ -64,6 +64,8 @@ pub struct Job<'a> {
     /// Paths (relative to `dir`) that cleanup must never delete (saves).
     pub protected: &'a GlobSet,
     pub max_parallel: usize,
+    /// Looks for other PCs on the network to download from.
+    pub lan: Option<&'a crate::lan::Finder>,
     pub cancel: &'a CancellationToken,
     pub progress: &'a Arc<Progress>,
 }
@@ -135,7 +137,8 @@ impl Plan {
     }
 }
 
-pub async fn run(job: Job<'_>) -> Result<()> {
+/// Returns the manifest the install now matches.
+pub async fn run(job: Job<'_>) -> Result<Manifest> {
     job.progress.set_phase(Phase::Preparing, 0);
     let manifest = job.api.manifest(job.version_id).await?.manifest;
     let plan = Arc::new(validate(manifest)?);
@@ -179,6 +182,11 @@ pub async fn run(job: Job<'_>) -> Result<()> {
 
     let units = plan.units(&todo);
     let total = units.iter().map(|u| plan.unit_len(*u)).sum();
+    let peers = match job.lan {
+        Some(finder) if !units.is_empty() => finder.find(job.version_id, &plan.manifest).await,
+        _ => None,
+    };
+    check_cancel(job.cancel)?;
     job.progress.set_phase(Phase::Downloading, total);
     transfer::download(
         transfer::Download {
@@ -188,6 +196,7 @@ pub async fn run(job: Job<'_>) -> Result<()> {
             plan: &plan,
             journal: &journal,
             max_parallel: job.max_parallel,
+            peers,
             cancel: job.cancel,
             progress: job.progress,
         },
@@ -213,7 +222,10 @@ pub async fn run(job: Job<'_>) -> Result<()> {
     if let Ok(j) = Arc::try_unwrap(journal) {
         j.delete();
     }
-    Ok(())
+    Ok(match Arc::try_unwrap(plan) {
+        Ok(p) => p.manifest,
+        Err(p) => p.manifest.clone(),
+    })
 }
 
 fn validate(manifest: Manifest) -> Result<Plan> {

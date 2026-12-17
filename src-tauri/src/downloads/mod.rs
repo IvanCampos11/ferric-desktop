@@ -8,7 +8,7 @@
 
 #[cfg(test)]
 mod e2e_tests;
-mod engine;
+pub(crate) mod engine;
 mod journal;
 mod transfer;
 
@@ -66,17 +66,32 @@ pub struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     bytes_per_sec: AtomicU64,
+    /// Verified bytes by source, for the whole job.
+    from_lan: AtomicU64,
+    from_server: AtomicU64,
 }
 
 impl Progress {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             kind: Mutex::new(Kind::Install),
             phase: Mutex::new(Phase::Preparing),
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
             bytes_per_sec: AtomicU64::new(0),
+            from_lan: AtomicU64::new(0),
+            from_server: AtomicU64::new(0),
         }
+    }
+
+    /// Counts a verified chunk or pack by where it came from.
+    pub fn fetched(&self, n: u64, from_lan: bool) {
+        let c = if from_lan {
+            &self.from_lan
+        } else {
+            &self.from_server
+        };
+        c.fetch_add(n, Ordering::Relaxed);
     }
 
     pub fn set_phase(&self, phase: Phase, total: u64) {
@@ -87,6 +102,20 @@ impl Progress {
 
     pub fn add(&self, n: u64) {
         self.done.fetch_add(n, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub fn view_done(&self) -> u64 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    /// (from the network, from the server)
+    #[cfg(test)]
+    pub fn view_sources(&self) -> (u64, u64) {
+        (
+            self.from_lan.load(Ordering::Relaxed),
+            self.from_server.load(Ordering::Relaxed),
+        )
     }
 
     // `fetch_update` is deprecated in newer Rust in favour of `try_update`,
@@ -139,6 +168,9 @@ pub struct ActiveView {
     pub done_bytes: u64,
     pub total_bytes: u64,
     pub bytes_per_sec: u64,
+    /// Downloaded from other PCs on the network / from the server.
+    pub lan_bytes: u64,
+    pub server_bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -273,6 +305,8 @@ impl Active {
             done_bytes: p.done.load(Ordering::Relaxed),
             total_bytes: p.total.load(Ordering::Relaxed),
             bytes_per_sec: p.bytes_per_sec.load(Ordering::Relaxed),
+            lan_bytes: p.from_lan.load(Ordering::Relaxed),
+            server_bytes: p.from_server.load(Ordering::Relaxed),
         }
     }
 }
@@ -413,8 +447,10 @@ async fn run_job(
 
     let protected = saves::protected_globs(&req.game, &req.target.platform);
     let journal = state.paths.journal(game_id);
+    let server_url = api.server().to_string();
+    let lan = crate::lan::Finder::for_app(app, &server_url);
     let mut retried = false;
-    loop {
+    let manifest = loop {
         let job = engine::Job {
             api: &api,
             version_id: &req.target.id,
@@ -425,6 +461,7 @@ async fn run_job(
             reset_journal: req.verify && !retried,
             protected: &protected,
             max_parallel: settings.max_parallel_downloads as usize,
+            lan: lan.as_ref(),
             cancel,
             progress,
         };
@@ -440,7 +477,8 @@ async fn run_job(
             }
             result => break result?,
         }
-    }
+    };
+    crate::lan::remember(app, &server_url, &req.target.id, &manifest);
 
     state.installs.lock().update(game_id, |r| {
         r.version = Some(req.target.clone());
