@@ -11,6 +11,7 @@ import type {
   CompatToolsView,
   DownloadFinished,
   DownloadsView,
+  LanStatus,
   GameDetail,
   Launched,
   LibraryView,
@@ -97,6 +98,7 @@ export const ipc = {
 
   settings: () => invoke<Settings>('settings_get'),
   updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
+  lanStatus: () => invoke<LanStatus>('lan_status'),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
 };
 

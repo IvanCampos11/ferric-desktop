@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { ipc } from '../lib/ipc';
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
-  import type { CompatToolsView, EmulatorView, Settings, SettingsPatch } from '../lib/types';
+  import type { CompatToolsView, EmulatorView, LanStatus, Settings, SettingsPatch } from '../lib/types';
 
   let settings = $state<Settings | null>(null);
   let compat = $state<CompatToolsView | null>(null);
@@ -19,8 +19,29 @@
     if (next) emulators = next;
   }
 
+  let lan = $state<LanStatus | null>(null);
+  let portInput = $state('');
+
+  async function loadLan() {
+    // Sharing (re)starts in the background after a change.
+    await new Promise((r) => setTimeout(r, 600));
+    lan = (await attempt(ipc.lanStatus)) ?? null;
+  }
+
+  async function savePort() {
+    const port = Number(portInput.trim() || '0');
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      toast('Enter a port from 1024 to 65535, or 0 for automatic.', true);
+      return;
+    }
+    await save({ lan_port: port });
+    loadLan();
+  }
+
   onMount(async () => {
     settings = (await attempt(ipc.settings)) ?? null;
+    portInput = String(settings?.lan_port ?? 0);
+    lan = (await attempt(ipc.lanStatus)) ?? null;
     emulators = (await attempt(ipc.emulators)) ?? [];
     await loadCompat();
   });
@@ -152,6 +173,62 @@
           </div>
         </div>
       {/each}
+    </section>
+
+    <section>
+      <h3>Local network</h3>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.lan_download} onchange={(e) => save({ lan_download: e.currentTarget.checked })} />
+            Download from other PCs on my network
+          </label>
+          <p class="muted small">
+            When another PC here has the same version installed, files come from it instead of the server. Everything is
+            checked against the server's hashes.
+          </p>
+        </div>
+      </div>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={settings.lan_share}
+              onchange={async (e) => {
+                await save({ lan_share: e.currentTarget.checked });
+                loadLan();
+              }}
+            />
+            Share my installed games with other PCs on my network
+          </label>
+          <p class="muted small">
+            Only with PCs signed in to the same server that already know the exact version. Read-only.
+            {#if lan?.error}<span class="error">{lan.error}</span>{:else if lan?.sharing}Sharing on port {lan.port} (TCP) and 47652 (UDP).{/if}
+          </p>
+        </div>
+      </div>
+      {#if settings.lan_share}
+        <label class="field">
+          <div>
+            <div>Upload speed limit</div>
+            <p class="muted small">For sharing with other PCs.</p>
+          </div>
+          <select value={settings.lan_upload_limit_mbps} onchange={(e) => save({ lan_upload_limit_mbps: Number(e.currentTarget.value) })}>
+            {#each [0, 5, 10, 25, 50, 100] as n}<option value={n}>{n === 0 ? 'No limit' : `${n} MB/s`}</option>{/each}
+          </select>
+        </label>
+        <div class="field">
+          <div>
+            <div>Sharing port</div>
+            <p class="muted small">0 picks a free port on each start. Set one to allow it through a firewall.</p>
+          </div>
+          <div class="buttons">
+            <input class="port" inputmode="numeric" bind:value={portInput} />
+            <button onclick={savePort}>Save</button>
+          </div>
+        </div>
+      {/if}
     </section>
 
     <section>
@@ -306,6 +383,9 @@
   }
   select {
     max-width: 260px;
+  }
+  .port {
+    width: 90px;
   }
   input[type='checkbox'] {
     width: 18px;

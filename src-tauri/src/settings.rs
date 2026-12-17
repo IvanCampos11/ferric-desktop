@@ -25,6 +25,14 @@ pub struct Settings {
     pub app_prereleases: bool,
     /// Desktop notifications for background events (see `notify`).
     pub notifications: bool,
+    /// Download from other PCs on the network that have the version (`lan`).
+    pub lan_download: bool,
+    /// Share installed games with other PCs on the network.
+    pub lan_share: bool,
+    /// Upload limit for sharing, in MB/s (0 = no limit).
+    pub lan_upload_limit_mbps: u32,
+    /// TCP port for sharing (0 = any free port).
+    pub lan_port: u16,
     /// Closing the window hides it to the tray (when there is one).
     pub close_to_tray: bool,
     /// Start Ferric when the user logs in.
@@ -45,6 +53,10 @@ impl Default for Settings {
             compat_tool: None,
             app_prereleases: false,
             notifications: true,
+            lan_download: true,
+            lan_share: true,
+            lan_upload_limit_mbps: 0,
+            lan_port: 0,
             close_to_tray: true,
             start_with_system: false,
             start_minimized: false,
@@ -64,6 +76,10 @@ pub struct SettingsPatch {
     pub compat_tool: Option<String>,
     pub app_prereleases: Option<bool>,
     pub notifications: Option<bool>,
+    pub lan_download: Option<bool>,
+    pub lan_share: Option<bool>,
+    pub lan_upload_limit_mbps: Option<u32>,
+    pub lan_port: Option<u16>,
     pub close_to_tray: Option<bool>,
     pub start_with_system: Option<bool>,
     pub start_minimized: Option<bool>,
@@ -96,6 +112,28 @@ impl Settings {
         }
         if let Some(n) = patch.notifications {
             self.notifications = n;
+        }
+        if let Some(v) = patch.lan_download {
+            self.lan_download = v;
+        }
+        if let Some(v) = patch.lan_share {
+            self.lan_share = v;
+        }
+        if let Some(v) = patch.lan_upload_limit_mbps {
+            self.lan_upload_limit_mbps = v.min(10_000);
+        }
+        if let Some(port) = patch.lan_port {
+            if port != 0 && port < 1024 {
+                return Err(Error::invalid(
+                    "Use a port from 1024 to 65535, or 0 to pick one automatically.",
+                ));
+            }
+            if port == crate::lan::proto::DISCOVERY_PORT {
+                return Err(Error::invalid(format!(
+                    "Port {port} is used for finding other PCs. Choose another one."
+                )));
+            }
+            self.lan_port = port;
         }
         if let Some(v) = patch.close_to_tray {
             self.close_to_tray = v;
