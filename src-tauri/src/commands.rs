@@ -34,11 +34,14 @@ pub struct AppInfo {
     platform: &'static str,
     /// Prefix for artwork URLs (the custom protocol differs on Windows).
     asset_base: &'static str,
+    /// A tray icon is up (Linux needs libayatana-appindicator).
+    tray: bool,
 }
 
 #[tauri::command]
-pub fn app_info() -> AppInfo {
+pub fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
+        tray: crate::tray::available(&app),
         version: env!("CARGO_PKG_VERSION"),
         platform: library::host_platform(),
         asset_base: if cfg!(windows) {
@@ -338,6 +341,25 @@ pub fn downloads_get(state: St<'_>) -> DownloadsView {
     state.downloads.snapshot()
 }
 
+/// Pauses the active download and holds the queue.
+#[tauri::command]
+pub fn downloads_pause_all(app: AppHandle, state: St<'_>) {
+    state.downloads.pause_all();
+    let _ = app.emit("library:changed", ());
+}
+
+#[tauri::command]
+pub fn downloads_resume_all(app: AppHandle, state: St<'_>) {
+    state.downloads.resume_all();
+    let _ = app.emit("library:changed", ());
+}
+
+/// Quits even when closing the window would only hide it.
+#[tauri::command]
+pub async fn quit_app(app: AppHandle) {
+    crate::tray::quit(&app).await;
+}
+
 #[tauri::command]
 pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
     if state.running.is_running(&game_id) {
@@ -503,12 +525,27 @@ pub fn settings_get(state: St<'_>) -> Settings {
 
 #[tauri::command]
 pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> Result<Settings> {
-    let beta_before = state.settings().beta;
+    let before = state.settings();
+    if let Some(on) = patch.start_with_system {
+        crate::autostart::set(&app, on)?;
+    }
     let s = state.update_settings(|s| s.apply(patch))?;
-    if s.beta != beta_before {
+    if s.beta != before.beta {
         let _ = app.emit("library:changed", ());
     }
+    if (s.lan_share, s.lan_port) != (before.lan_share, before.lan_port) {
+        crate::lan::apply(&app);
+    }
+    if s.lan_share && !before.lan_share {
+        crate::lan::start_backfill(app.clone());
+    }
     Ok(s)
+}
+
+/// Whether this PC is sharing games on the network, and on which port.
+#[tauri::command]
+pub fn lan_status(app: AppHandle) -> crate::lan::Status {
+    crate::lan::status(&app)
 }
 
 /// Shows a native folder picker. Returns `None` if the user cancelled.
@@ -535,6 +572,20 @@ pub async fn upload_pick_dir(app: AppHandle) -> Result<Option<uploads::ScanSumma
         return Ok(None);
     };
     upload_scan(dir).await.map(Some)
+}
+
+/// Shows a file picker for a single console game image, then summarizes it.
+#[tauri::command]
+pub async fn upload_pick_file(app: AppHandle) -> Result<Option<uploads::ScanSummary>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_file(move |p| {
+        let _ = tx.send(p);
+    });
+    let picked = rx.await.map_err(|e| Error::Internal(e.to_string()))?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    tokio::task::spawn_blocking(move || uploads::summarize_file(&path).map(Some)).await?
 }
 
 /// Summarizes a folder: file count, size, platform guess, launch candidates.

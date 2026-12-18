@@ -45,21 +45,33 @@ pub struct SaveContext {
 
 /// Save locations for the build's platform, resolved where possible.
 pub fn views(game: &Game, ctx: &SaveContext) -> Vec<SaveView> {
-    game.save_locations
-        .iter()
-        .filter(|s| s.platform == ctx.platform)
-        .map(|s| {
-            let resolved = resolve(&s.path, ctx);
+    templates(game, &ctx.platform)
+        .into_iter()
+        .map(|path| {
+            let resolved = resolve(&path, ctx);
             let folder = resolved
                 .as_deref()
                 .and_then(existing_folder)
                 .map(|p| p.display().to_string());
             SaveView {
-                template: s.path.clone(),
+                template: path.clone(),
                 resolved: resolved.map(|p| p.display().to_string()),
                 folder,
             }
         })
+        .collect()
+}
+
+/// Save location templates for a build of `platform`: the server's list for
+/// PC builds, the emulator's own layout for console builds (see `emulators`).
+pub fn templates(game: &Game, platform: &str) -> Vec<String> {
+    if crate::emulators::is_emulated(platform) {
+        return crate::emulators::save_templates(game, platform);
+    }
+    game.save_locations
+        .iter()
+        .filter(|s| s.platform == platform)
+        .map(|s| s.path.clone())
         .collect()
 }
 

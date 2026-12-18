@@ -19,7 +19,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  LINUX_DEPS: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config rpm
+  LINUX_DEPS: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libudev-dev pkg-config rpm
 
 jobs:
   meta:
@@ -174,6 +174,45 @@ jobs:
           prerelease: ${{ needs.meta.outputs.prerelease }}
           make_latest: ${{ needs.meta.outputs.prerelease == 'false' }}
           files: dist/*
+      # Opt-in pre-release channel: one fixed release whose latest.json always
+      # names the newest build (stable or pre-release). Never moves backwards.
+      - name: Update the pre-release channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          channel=update-channel-prerelease
+          if ! gh release view "$channel" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$channel" --repo "$REPO" --prerelease --latest=false \
+              --title "Pre-release update channel" \
+              --notes "Used by Ferric's auto-updater for people who opt into pre-releases (Settings → Updates). Download installers from the versioned releases instead."
+          fi
+          rm -f /tmp/current.json
+          gh release download "$channel" --repo "$REPO" --pattern latest.json --output /tmp/current.json 2>/dev/null || true
+          python3 - <<'PY'
+          import json, os, re, sys
+          def key(v):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?", v)
+              major, minor, patch, rc = m.groups()
+              return (int(major), int(minor), int(patch), int(rc) if rc else 10**9)
+          new = json.load(open("dist/latest.json"))["version"]
+          try:
+              cur = json.load(open("/tmp/current.json"))["version"]
+          except Exception:
+              cur = None
+          if cur and key(cur) > key(new):
+              print(f"channel already has {cur}, newer than {new}; leaving it")
+              sys.exit(0)
+          open(os.environ["GITHUB_ENV"], "a").write("CHANNEL_UPDATE=1\n")
+          print(f"channel: {cur} -> {new}")
+          PY
+      - name: Publish to the pre-release channel
+        if: env.CHANNEL_UPDATE == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh release upload update-channel-prerelease dist/latest.json --clobber --repo "$REPO"
 
   # Stable releases also update the ferric-desktop-bin package on the AUR, so
   # Arch / CachyOS users get new versions through paru / yay.

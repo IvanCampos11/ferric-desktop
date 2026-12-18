@@ -29,7 +29,32 @@ export function phaseLabel(phase: string): string {
   return phaseLabels[phase] ?? phase;
 }
 
-const platformLabels: Record<string, string> = { linux: 'Linux', windows: 'Windows', macos: 'macOS' };
+const platformLabels: Record<string, string> = {
+  linux: 'Linux',
+  windows: 'Windows',
+  macos: 'macOS',
+  switch: 'Nintendo Switch',
+  gamecube: 'GameCube',
+  wii: 'Wii',
+  nes: 'NES',
+  snes: 'SNES',
+  n64: 'Nintendo 64',
+  gb: 'Game Boy',
+  gbc: 'Game Boy Color',
+  gba: 'Game Boy Advance',
+  nds: 'Nintendo DS',
+  genesis: 'Genesis / Mega Drive',
+  ps1: 'PlayStation',
+  ps2: 'PlayStation 2',
+  psp: 'PSP',
+};
+
+/** Consoles whose games play through an emulator. */
+export const consolePlatforms = Object.keys(platformLabels).filter((p) => !['linux', 'windows', 'macos'].includes(p));
+
+export function isConsole(platform: string): boolean {
+  return consolePlatforms.includes(platform);
+}
 
 export function platformLabel(platform: string): string {
   return platformLabels[platform] ?? platform;

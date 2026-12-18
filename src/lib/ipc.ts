@@ -11,6 +11,7 @@ import type {
   CompatToolsView,
   DownloadFinished,
   DownloadsView,
+  LanStatus,
   GameDetail,
   Launched,
   LibraryView,
@@ -30,9 +31,12 @@ import type {
   ImportCandidate,
   ImportPreview,
   ImportStarted,
+  EmulatorView,
 } from './types';
 
 export const ipc = {
+  emulators: () => invoke<EmulatorView[]>('emulators_get'),
+  emulatorPick: (id: string, clear = false) => invoke<EmulatorView[]>('emulator_pick', { id, clear }),
   importCandidates: (gameId: string) => invoke<ImportCandidate[]>('import_candidates', { gameId }),
   importPickDir: () => invoke<string | null>('import_pick_dir'),
   importPreview: (gameId: string, dir: string, prefix: string | null) =>
@@ -62,6 +66,8 @@ export const ipc = {
   verify: (gameId: string) => invoke<void>('verify_game', { gameId }),
   cancelDownload: (gameId: string) => invoke<void>('cancel_download', { gameId }),
   downloads: () => invoke<DownloadsView>('downloads_get'),
+  pauseAllDownloads: () => invoke<void>('downloads_pause_all'),
+  resumeAllDownloads: () => invoke<void>('downloads_resume_all'),
   uninstall: (gameId: string) => invoke<void>('uninstall_game', { gameId }),
 
   /** Syncs cloud saves first (unless `skipSync`); a conflict means nothing started. */
@@ -83,6 +89,7 @@ export const ipc = {
 
   uploadTargets: () => invoke<UploadTargets>('upload_targets'),
   uploadPickDir: () => invoke<ScanSummary | null>('upload_pick_dir'),
+  uploadPickFile: () => invoke<ScanSummary | null>('upload_pick_file'),
   uploadStart: (request: StartUploadRequest) => invoke<string>('upload_start', { request }),
   uploads: () => invoke<UploadView[]>('uploads_list'),
   uploadResume: (id: string) => invoke<void>('upload_resume', { id }),
@@ -91,8 +98,21 @@ export const ipc = {
 
   settings: () => invoke<Settings>('settings_get'),
   updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
+  lanStatus: () => invoke<LanStatus>('lan_status'),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
+  quit: () => invoke<void>('quit_app'),
+
+  /** Launched with `--tv` or Settings → Start in TV mode. */
+  tvStart: () => invoke<boolean>('tv_start'),
+  tvFullscreen: (on: boolean) => invoke<void>('tv_fullscreen', { on }),
+  tvFocus: () => invoke<void>('tv_focus'),
 };
+
+/** A controller as read natively: W3C standard button order, y down-positive. */
+export interface NativePad {
+  buttons: boolean[];
+  axes: number[];
+}
 
 interface EventMap {
   'update:available': UpdateInfo;
@@ -103,10 +123,16 @@ interface EventMap {
   'library:changed': null;
   'session:expired': null;
   'game:error': { game_id: string; message: string };
+  /** A game started from the tray needs its page (to pick which saves to keep). */
+  'tray:open-game': string;
   'uploads:progress': UploadProgress;
   'uploads:finished': UploadDone;
   /** An upload being prepared got its id from the server. */
   'uploads:changed': null;
+  /** Another launch asked for TV mode (`--tv`). */
+  'tv:enter': null;
+  /** Every connected controller, whenever one changes (read natively in TV mode). */
+  'tv:pads': NativePad[];
 }
 
 export function on<K extends keyof EventMap>(

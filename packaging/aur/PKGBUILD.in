@@ -21,6 +21,7 @@ depends=(
   'gtk3'
   'hicolor-icon-theme'
   'libsoup3'
+  'systemd-libs'
   'wayland'
   'webkit2gtk-4.1'
   'xdg-desktop-portal'
@@ -34,6 +35,7 @@ optdepends=(
   'umu-launcher: best way to run Windows games (Proton with protonfixes)'
   'proton-ge-custom: preferred Proton build for Windows games'
   'wine: fallback for Windows games when Proton is not installed'
+  'libayatana-appindicator: tray icon (keep running in the background)'
 )
 provides=('ferric-desktop')
 conflicts=('ferric-desktop')

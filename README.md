@@ -16,10 +16,23 @@ builds work, but only run native games.
 - **Fast, safe downloads.** Chunks download in parallel and each SHA-256 is checked
   before it's written. Downloads pause and resume, and survive a crash or reboot.
 - **Delta updates.** Only changed chunks are downloaded.
+- **Downloads from other PCs on your network.** When another Ferric on the
+  same local network has the exact version installed, chunks and packs come
+  from it instead of the server, each one checked against the server's
+  manifest hash. A PC that sends bad data or stalls isn't used again for that
+  download, and its blobs come from the server. The Downloads page shows how
+  much came from the network and how much from the server. Both directions can
+  be turned off under Settings → Local network (both on by default), with an
+  upload speed limit and a fixed port for sharing. Firewalls need to allow UDP
+  47652 (finding PCs) and the sharing TCP port in both directions.
 - **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
 - **Beta channel opt-in and rollback** to any older version. Picking an older
   version pins it.
-- **Play.** The setup command runs on first launch. Playtime is reported per
+- **Play.** Ferric keeps track of a running game even if you close and
+  reopen it: the game's processes are recognised (by a `FERRIC_GAME_ID`
+  variable they inherit, the install folder, or the Wine prefix), so Stop keeps
+  working and playtime and cloud saves are still handled when the game exits.
+  The setup command runs on first launch. Playtime is reported per
   session (queued while offline) and the game page shows the server's totals
   across all your devices.
 - **Cloud saves** (when the server enables them). Saves sync before each launch
@@ -52,6 +65,48 @@ builds work, but only run native games.
   files*: every file is checked against the server and fixed, and files that
   aren't part of the game are removed. Then Ferric manages it like any other
   install.
+- **Console games (emulators).** Versions for Switch, GameCube, Wii, NES,
+  SNES, N64, Game Boy (Color/Advance), DS, Genesis, PlayStation 1/2 and PSP
+  play through an emulator: Eden or Ryujinx (Switch), Dolphin (GameCube/Wii),
+  RetroArch (the retro systems and PS1, with the right core), PPSSPP,
+  DuckStation and PCSX2. Ferric finds them on `PATH` or as Flatpaks, or you
+  pick the program under Settings → Emulators. To upload one, use **Upload →
+  Choose game file…** and pick the ROM / ISO: only it (and a disc's `.cue`/`.bin`,
+  `.gdi` or `.m3u` files) is uploaded, and the form asks for the title ID. Cloud saves use each emulator's own layout: Eden's save
+  folder for the game's title ID, Dolphin's GCI memory-card files and Wii save
+  folders, RetroArch's `saves/<game>.*`, PPSSPP's `SAVEDATA`. Most need the
+  game's **title ID** set on the server. Ryujinx, DuckStation and PCSX2
+  saves stay local for now (their saves aren't stored per game).
+- **Tray icon and background mode.** The tray menu opens Ferric, launches one
+  of the last five games you played, shows the active download's progress,
+  pauses or resumes all downloads, and quits. Closing the window keeps Ferric
+  running in the tray (Settings → Background → *Keep running in the tray when
+  closed*), so downloads continue and running games stay tracked. *Quit* stops
+  downloads after saving their progress (they resume where they stopped) and
+  exits; a game that's still running is picked up again on the next start, as
+  before. Optional: *Start with the system*, and *Start minimized in the tray*
+  (every start, including at login). Opening Ferric again while it runs shows its window.
+  On Linux the tray needs `libayatana-appindicator` (Debian/Ubuntu:
+  `libayatana-appindicator3-1`, Fedora: `libayatana-appindicator-gtk3`, Arch:
+  `libayatana-appindicator`); the AppImage bundles it. Without it there's no
+  tray and closing the window quits. GNOME shows tray icons only with the
+  AppIndicator extension; without it, start Ferric again from the app menu to
+  bring the window back.
+- **TV mode.** A fullscreen library for a TV, Steam Deck or handheld, driven
+  with a controller or the keyboard: big cover rows (Recently played,
+  Installed, All games, Consoles), a game page with Play / Install / Update /
+  Uninstall and download progress, and a Start menu with downloads, *Start in
+  TV mode* and *Exit TV mode*. Open it with the *TV mode* button at the top,
+  Settings → TV mode → *Start in TV mode*, or by starting Ferric with `--tv`
+  (handy as a non-Steam game entry in Steam). Controls: D-pad or left stick
+  to move, A to select, B to go back, Start (☰) for the menu, LB/RB to jump
+  between rows; on a keyboard, the arrow keys, Enter, Esc (also opens the menu
+  on the home screen), F1 for the menu and Page Up/Down. While a game runs,
+  the controller belongs to the game; Ferric comes back to the front when it
+  exits. Controllers are read natively (gilrs) while TV mode is on, so they
+  keep working after a game exits even if the window didn't get focus back;
+  the webview's Gamepad API is used as well. On Linux your user needs read
+  access to `/dev/input/event*` (the usual `input` group or a udev rule).
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -79,7 +134,9 @@ Ferric checks GitHub for a newer **stable** release when it starts and every
 six hours, and shows a bar at the top when there is one (also Settings →
 Updates → Check for updates). **Update and restart** downloads it, checks its
 signature against the key built into the app, installs it and restarts.
-Downloads in progress resume afterwards. Pre-releases are never offered.
+Downloads in progress resume afterwards. Pre-releases are only offered if
+you tick *Get pre-releases* under Settings → Updates; that channel always
+offers the newest build, stable or test.
 
 - **Windows** and the **AppImage** update themselves.
 - **.deb / .rpm / Arch** installs belong to your package manager: the bar tells
@@ -131,15 +188,16 @@ FERRIC_GIT=1 makepkg -si   # or the v$pkgver tag from GitHub (bump pkgver first)
 It installs `/usr/bin/ferric-desktop`, a desktop entry and icons, and pulls in
 `webkit2gtk-4.1` and `xdg-desktop-portal`. Optional: your desktop's portal
 backend (`xdg-desktop-portal-kde` on Plasma), KWallet or GNOME Keyring for the
-sign-in token, and `umu-launcher` / `proton-ge-custom` for Windows games.
+sign-in token, `libayatana-appindicator` for the tray icon, and `umu-launcher` /
+`proton-ge-custom` for Windows games.
 Remove it with `sudo pacman -R ferric-desktop`; your data stays in
 `~/.local/share/dev.ferric.desktop`.
 
 ## Development
 
-Prerequisites: Rust (1.82+), Node 20+, and the
+Prerequisites: Rust (1.84+), Node 20+, and the
 [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
-On Linux that means `webkit2gtk-4.1`, plus a Secret Service provider (GNOME
+On Linux that means `webkit2gtk-4.1` and `libudev` (for controllers), plus a Secret Service provider (GNOME
 Keyring or KWallet) for token storage.
 
 ```sh
@@ -150,6 +208,7 @@ npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 cd src-tauri && cargo test   # Rust tests, including end-to-end download tests
 npm run check                # type-check the UI
+npm test                     # UI logic tests (TV mode navigation), Node's built-in runner
 ```
 
 ## How it's organized
@@ -172,9 +231,22 @@ src-tauri/src/
     transfer.rs    Download pipeline: parallel fetchers → parallel disk writers
     journal.rs     Resume journal of verified chunks
     e2e_tests.rs   Engine tests against a mock server
+  lan/
+    mod.rs         Sharing on/off, finding peers for a download, kept manifests
+    proto.rs       Discovery messages, per-version keys and proofs
+    server.rs      Answers discovery and serves blobs (read-only HTTP)
+    peers.rs       Discovery and fetching from peers, with verification
+    share.rs       Blob index of an installed version; packs rebuilt from files
+    tests.rs       Two clients on loopback: proofs, tampering, server fallback
   installs.rs      installs.json + install-folder ownership markers
   uploads.rs       Admin uploads: server-identical manifest, missing-blob sending, resume
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
+  playtime.rs      Adds a finished session to the cached playtime until the next refresh
+  notify.rs        Desktop notifications while the window is in the background
+  tray.rs          Tray icon and menu, hide-on-close, Quit
+  tv.rs            TV mode: --tv argument, start setting, fullscreen
+  gamepad.rs       Native controller reading for TV mode (gilrs), sent as tv:pads
+  autostart.rs     "Start with the system" login entry
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
@@ -186,6 +258,9 @@ src/
   lib/types.ts     TypeScript mirrors of the Rust types
   lib/state.svelte.ts  Global UI state, toasts, artwork URLs
   views/           Pair, Library, GameDetail, Downloads, Settings
+  tv/              TV mode: screens, gamepad polling, spatial focus (spatial.ts)
+
+tests/             Node tests for the UI's pure logic (npm test)
 ```
 
 **Adding a feature** usually means: write the logic in a Rust module, expose it in
@@ -193,7 +268,9 @@ src/
 then call it from a view.
 
 **Events** (Rust → UI): `downloads:progress`, `downloads:finished`,
-`library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`.
+`library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`,
+`tray:open-game` (a game started from the tray needs its page), `tv:enter`
+(another launch asked for TV mode).
 
 ### Where data lives
 
@@ -207,6 +284,7 @@ then call it from a view.
 | Cloud save sync state (`synced_id`, fingerprint per game) | `<data dir>/dev.ferric.desktop/cloud_saves.json` |
 | Local saves backed up before a cloud restore (last 3 per game) | `<data dir>/dev.ferric.desktop/save-backups/<hash>/` |
 | Unfinished uploads started here (to resume) | `<data dir>/dev.ferric.desktop/uploads/` |
+| Manifests of installed versions, for sharing on the network | `<data dir>/dev.ferric.desktop/lan/` |
 | Extra Proton builds (optional) | `<data dir>/dev.ferric.desktop/compatibilitytools.d/` |
 | Client token | OS keychain, service `dev.ferric.desktop`, one entry per server URL |
 | Games | `~/Games/Ferric/<slug>/` by default (configurable) |
@@ -219,7 +297,7 @@ then call it from a view.
 - **The webview has almost no permissions** (`capabilities/default.json`): only
   the app's own commands and event listening. There's no filesystem, shell,
   opener or dialog access from JS. URLs and folders are opened by Rust commands
-  that take IDs, not paths.
+  that take IDs, not paths. Desktop notifications are sent from Rust too.
 - **Strict CSP:** scripts only from the app bundle, and the IPC is the only
   network access.
 - **Server input is untrusted.** Manifest paths, `removed` paths and launch
@@ -227,6 +305,21 @@ then call it from a view.
   Windows names. Symlinks are never followed. Chunk sizes and counts are checked
   against the manifest, and every chunk's hash is verified before it touches
   disk.
+- **Sharing on the local network** (`src-tauri/src/lan/`). Clients never send
+  the server token or any secret to each other. Each version gets its own key,
+  `SHA-256(server URL, version ID, manifest digest)`, which only clients that
+  fetched that version's manifest from the same server can compute. Discovery
+  queries, answers and blob requests carry an HMAC made with it (blob requests
+  also a timestamp, valid for 5 minutes), so a PC only answers clients that
+  know the exact version, and a client only uses PCs that have it. A request
+  must name the version, and only blobs of that version's manifest are served,
+  only from versions that are fully installed (no download, update or repair in
+  progress). Blobs are hashed before they're sent and again when they arrive:
+  a peer's bytes are never written unless they match the server's hash. Only
+  private, link-local and loopback addresses are answered, at most 4 requests
+  at a time, read-only, with no directory listing. Discovery and transfers are
+  plain IPv4 UDP broadcast and HTTP on the local network; nothing goes through
+  the internet.
 - **Uninstall only deletes folders Ferric created**, identified by a
   `.ferric-install` marker containing the game ID.
 - **Repair never deletes saves** stored inside the install folder (`{game}/...`

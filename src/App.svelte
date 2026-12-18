@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ipc, on } from './lib/ipc';
-  import { app, attempt, signedOut, toast, type View } from './lib/state.svelte';
+  import { app, attempt, openGame, signedOut, toast, type View } from './lib/state.svelte';
   import Toasts from './components/Toasts.svelte';
   import Pair from './views/Pair.svelte';
   import Library from './views/Library.svelte';
@@ -9,6 +9,8 @@
   import Downloads from './views/Downloads.svelte';
   import Settings from './views/Settings.svelte';
   import Uploads from './views/Uploads.svelte';
+  import TvMode from './tv/TvMode.svelte';
+  import { enterTv, exitTv } from './tv/mode';
 
   let loading = $state(true);
 
@@ -30,6 +32,11 @@
         toast('This device was signed out. Pair it again to continue.', true);
       }),
       on('game:error', (e) => toast(e.message, true)),
+      on('tray:open-game', (id) => {
+        app.autoPlay = id;
+        openGame(id);
+      }),
+      on('tv:enter', () => app.session?.signed_in && enterTv()),
       on('update:available', (u) => (app.update = u)),
       on('update:progress', (p) => (app.updateProgress = p)),
       on('uploads:progress', (p) => (app.uploads[p.id] = p)),
@@ -51,6 +58,8 @@
       await loadSession();
       app.download = (await ipc.downloads()).active;
       loading = false;
+      // `--tv` or Settings → Start in TV mode.
+      if (app.session?.signed_in && (await attempt(ipc.tvStart))) enterTv();
     })();
 
     return () => unlisten.forEach((p) => p.then((f) => f()));
@@ -77,15 +86,33 @@
     !!app.update?.available && app.update.version !== app.updateDismissed,
   );
 
+  // Ctrl/Cmd+F: jump to the library search from anywhere.
+  function onKey(e: KeyboardEvent) {
+    if (!app.session?.signed_in || e.key.toLowerCase() !== 'f' || e.altKey || e.shiftKey) return;
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    if (app.view !== 'library' && app.view !== 'game') app.view = 'library';
+    app.focusSearch = true;
+  }
+
+  // Pairing again happens in the normal window.
+  $effect(() => {
+    if (app.tv && !loading && !app.session?.signed_in) exitTv();
+  });
+
   const userName = $derived(
     app.session?.me?.user?.display_name ?? app.session?.me?.user?.username ?? null,
   );
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 {#if loading}
   <div class="center muted">Loading…</div>
 {:else if !app.session?.signed_in}
   <Pair onpaired={loadSession} serverUrl={app.session?.server_url ?? ''} />
+{:else if app.tv}
+  <TvMode />
 {:else}
   <div class="shell">
     <header class="topbar">
@@ -103,6 +130,7 @@
           </button>
         {/each}
       </nav>
+      <button class="tvbtn" onclick={enterTv} title="Fullscreen library for a TV or a controller">TV mode</button>
       <div class="who" title={app.session.server_url}>
         {#if app.session.offline}
           <span class="offline">Offline</span>
@@ -220,8 +248,13 @@
     color: var(--play-hover);
     font-size: 10px;
   }
-  .who {
+  .tvbtn {
     margin-left: auto;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .who {
     display: flex;
     align-items: center;
     gap: 10px;

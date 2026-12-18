@@ -44,6 +44,7 @@ use crate::{
     api::ApiClient,
     error::{Error, Result},
     fsutil,
+    lan::{Miss, Peers},
 };
 
 /// Memory for chunks being fetched plus verified chunks waiting to be written.
@@ -66,6 +67,8 @@ pub struct Download<'a> {
     pub plan: &'a Arc<Plan>,
     pub journal: &'a Arc<Journal>,
     pub max_parallel: usize,
+    /// Other PCs on the network that have this version (tried first).
+    pub peers: Option<Arc<Peers>>,
     pub cancel: &'a CancellationToken,
     pub progress: &'a Arc<Progress>,
 }
@@ -143,6 +146,7 @@ pub async fn download(d: Download<'_>, todo: Vec<Unit>) -> Result<()> {
             }
             .to_ascii_lowercase(),
             progress: d.progress.clone(),
+            peers: d.peers.clone(),
             cancel: stop.clone(),
             unit,
             len,
@@ -191,14 +195,36 @@ struct Fetcher {
     version_id: String,
     expected: String,
     progress: Arc<Progress>,
+    peers: Option<Arc<Peers>>,
     cancel: CancellationToken,
     unit: Unit,
     len: u64,
 }
 
 impl Fetcher {
-    /// Downloads and verifies one chunk or pack, retrying and resuming as needed.
+    /// Gets one chunk or pack from a peer on the network if one has it, and
+    /// otherwise (or if the peer fails) from the server.
     async fn fetch(&self) -> Result<Vec<u8>> {
+        if let Some(peers) = &self.peers {
+            match peers
+                .fetch(&self.expected, self.len, &self.progress, &self.cancel)
+                .await
+            {
+                Ok(data) => {
+                    self.progress.fetched(self.len, true);
+                    return Ok(data);
+                }
+                Err(Miss::Cancelled) => return Err(Error::Cancelled),
+                Err(Miss::Unavailable | Miss::Banned) => {}
+            }
+        }
+        let data = self.fetch_from_server().await?;
+        self.progress.fetched(self.len, false);
+        Ok(data)
+    }
+
+    /// Downloads and verifies one chunk or pack, retrying and resuming as needed.
+    async fn fetch_from_server(&self) -> Result<Vec<u8>> {
         let mut buf = Vec::with_capacity(self.len as usize);
         let mut hasher = Sha256::new();
         let mut network_failures = 0;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
   import { app, assetUrl, attempt, toast } from '../lib/state.svelte';
-  import { ago, bytes, duration, eta, percent, phaseLabel, platformLabel, when } from '../lib/format';
+  import { ago, bytes, duration, eta, percent, phaseLabel, platformLabel, when, isConsole } from '../lib/format';
   import type { CloudSaveState, CloudSaveStatus, CompatTool, GameDetail, SaveConflict } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
   import ImportDialog from '../components/ImportDialog.svelte';
@@ -66,6 +66,14 @@
       await play();
     }
   }
+
+  // Play picked from the library's context menu: start once the page knows the game.
+  $effect(() => {
+    if (detail && app.autoPlay === gameId) {
+      app.autoPlay = null;
+      play();
+    }
+  });
 
   function playWithoutSync() {
     conflict = null;
@@ -163,6 +171,7 @@
         </button>
         <button disabled={busy} onclick={() => (importing = true)} title="Already installed elsewhere? Let Ferric take it over">Use existing install…</button>
         {#if entry.compat}<span class="muted">Windows version · runs with Proton</span>{/if}
+        {#if entry.target && isConsole(entry.target.platform)}<span class="muted">{platformLabel(entry.target.platform)} game · plays with an emulator</span>{/if}
       {:else if entry.status === 'interrupted'}
         <button class="play big" disabled={busy} onclick={() => run(() => ipc.install(gameId, entry.installed?.pending_target?.id ?? null))}>
           Resume

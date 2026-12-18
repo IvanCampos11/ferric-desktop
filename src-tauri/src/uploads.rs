@@ -84,6 +84,205 @@ pub fn scan(dir: &Path) -> Result<Vec<LocalFile>> {
     Ok(files)
 }
 
+/// Lists only `paths` (relative to `dir`), in the server's walk order, for
+/// uploading a single game file (and its companions) out of a bigger folder.
+pub fn scan_only(dir: &Path, paths: &[String]) -> Result<Vec<LocalFile>> {
+    let mut files = Vec::new();
+    for path in paths {
+        paths::safe_relative(path).map_err(|_| {
+            Error::invalid(format!(
+                "{path:?} has a name the server can't store (no \\, :, or reserved names)."
+            ))
+        })?;
+        let md = fs::symlink_metadata(dir.join(path))
+            .map_err(|_| Error::invalid(format!("{path} is missing.")))?;
+        if !md.is_file() {
+            return Err(Error::invalid(format!("{path} isn't a regular file.")));
+        }
+        files.push(LocalFile {
+            path: path.clone(),
+            size: md.len(),
+            executable: is_executable(&md),
+            mtime: mtime(&md),
+        });
+    }
+    // Depth first, names compared as bytes: the same order `walk` produces.
+    files.sort_by(|a, b| {
+        a.path
+            .split('/')
+            .map(str::as_bytes)
+            .cmp(b.path.split('/').map(str::as_bytes))
+    });
+    files.dedup_by(|a, b| a.path == b.path);
+    Ok(files)
+}
+
+/// The files a console game image needs: the image itself plus whatever a
+/// `.cue`, `.gdi` or `.m3u` playlist names (relative to the image's folder).
+pub fn game_files(dir: &Path, file: &str) -> Vec<String> {
+    let mut out = vec![file.to_string()];
+    let mut i = 0;
+    while i < out.len() && out.len() < 256 {
+        let current = out[i].clone();
+        i += 1;
+        let ext = Path::new(&current)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "cue" | "gdi" | "m3u") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(dir.join(&current)) else {
+            continue;
+        };
+        let base = Path::new(&current)
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        for name in referenced_files(&ext, &text) {
+            let rel = if base.is_empty() {
+                name
+            } else {
+                format!("{base}/{name}")
+            };
+            if !rel.split('/').any(|c| c == ".." || c.is_empty())
+                && dir.join(&rel).is_file()
+                && !out.contains(&rel)
+            {
+                out.push(rel);
+            }
+        }
+    }
+    out
+}
+
+/// File names a disc sheet or playlist refers to.
+fn referenced_files(ext: &str, text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let name = match ext {
+            // FILE "Track 01.bin" BINARY
+            "cue" => {
+                let Some(rest) = line
+                    .strip_prefix("FILE ")
+                    .or_else(|| line.strip_prefix("file "))
+                else {
+                    continue;
+                };
+                let rest = rest.trim();
+                if let Some(quoted) = rest.strip_prefix('"') {
+                    quoted.split('"').next().unwrap_or_default().to_string()
+                } else {
+                    rest.rsplit_once(' ').map_or(rest, |(n, _)| n).to_string()
+                }
+            }
+            // 1 4 0 "Track 01.bin" 0  (or unquoted)
+            "gdi" => {
+                if let Some((_, quoted)) = line.split_once('"') {
+                    quoted.split('"').next().unwrap_or_default().to_string()
+                } else {
+                    line.split_whitespace()
+                        .nth(4)
+                        .unwrap_or_default()
+                        .to_string()
+                }
+            }
+            // One file per line; `#` starts a comment.
+            _ => {
+                if line.starts_with('#') {
+                    continue;
+                }
+                line.to_string()
+            }
+        };
+        let name = name.replace('\\', "/");
+        if !name.is_empty() && !name.starts_with('/') {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// A display title from a game image's file name: the stem without
+/// `(region)` / `[tag]` parts.
+pub fn title_from_file(file: &str) -> String {
+    let stem = Path::new(file)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut title = String::new();
+    let mut depth = 0i32;
+    for c in stem.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = (depth - 1).max(0),
+            _ if depth == 0 => title.push(c),
+            _ => {}
+        }
+    }
+    let title = title.replace('_', " ");
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() {
+        stem
+    } else {
+        title
+    }
+}
+
+/// A folder name for a title: no characters folder names can't hold.
+pub fn folder_from_title(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_start_matches('.')
+        .trim_end_matches(['.', ' '])
+        .to_string()
+}
+
+/// Summarizes one game file picked on its own: its folder becomes the
+/// source, but only the file (and its companions) is uploaded.
+pub fn summarize_file(path: &Path) -> Result<ScanSummary> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| Error::invalid("Choose a game file."))?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| Error::invalid("That file name isn't valid text."))?
+        .to_string();
+    let only = game_files(dir, &name);
+    let files = scan_only(dir, &only)?;
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let title = title_from_file(&name);
+    Ok(ScanSummary {
+        dir: dir.display().to_string(),
+        folder_name: folder_from_title(&title),
+        file_count: files.len(),
+        total_size: files.iter().map(|f| f.size).sum(),
+        platform_guess: crate::emulators::system_for_extension(&ext)
+            .unwrap_or("")
+            .into(),
+        launch_candidates: vec![name],
+        only: files.into_iter().map(|f| f.path).collect(),
+        title: Some(title),
+    })
+}
+
 fn walk(dir: &Path, rel: &str, out: &mut Vec<LocalFile>) -> Result<()> {
     let mut entries: Vec<(String, fs::DirEntry)> = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -159,6 +358,10 @@ pub struct ScanSummary {
     pub platform_guess: String,
     /// Likely launch programs, most likely first.
     pub launch_candidates: Vec<String>,
+    /// When a single game file was picked: the only files to upload.
+    pub only: Vec<String>,
+    /// A title guessed from a picked game file's name.
+    pub title: Option<String>,
 }
 
 pub fn summarize(dir: &Path, files: &[LocalFile]) -> ScanSummary {
@@ -188,6 +391,28 @@ pub fn summarize(dir: &Path, files: &[LocalFile]) -> ScanSummary {
         })
         .collect();
     candidates.sort_by_key(|f| (f.path.matches('/').count(), std::cmp::Reverse(f.size)));
+    // A folder of console game images (no programs): offer the biggest image
+    // as the launch file and guess the system from its extension.
+    let ext_of = |p: &str| {
+        Path::new(p)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    let mut roms: Vec<&LocalFile> = files
+        .iter()
+        .filter(|f| crate::emulators::is_rom_extension(&ext_of(&f.path)))
+        .collect();
+    roms.sort_by_key(|f| std::cmp::Reverse(f.size));
+    let rom_system = if candidates.is_empty() {
+        roms.iter()
+            .find_map(|f| crate::emulators::system_for_extension(&ext_of(&f.path)))
+    } else {
+        None
+    };
+    if candidates.is_empty() {
+        candidates = roms;
+    }
     ScanSummary {
         dir: dir.display().to_string(),
         folder_name: dir
@@ -195,12 +420,16 @@ pub fn summarize(dir: &Path, files: &[LocalFile]) -> ScanSummary {
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
         file_count: files.len(),
         total_size: files.iter().map(|f| f.size).sum(),
-        platform_guess: if windows { "windows" } else { "linux" }.into(),
+        platform_guess: rom_system
+            .unwrap_or(if windows { "windows" } else { "linux" })
+            .into(),
         launch_candidates: candidates
             .into_iter()
             .take(20)
             .map(|f| f.path.clone())
             .collect(),
+        only: Vec::new(),
+        title: None,
     }
 }
 
@@ -636,6 +865,12 @@ pub struct StartRequest {
     /// ...or create a new game.
     pub new_game: Option<NewGame>,
     pub version: UploadVersion,
+    /// Upload only these files (relative to `source_dir`); empty = all.
+    #[serde(default)]
+    pub only: Vec<String>,
+    /// Console title ID to set on the game.
+    #[serde(default)]
+    pub title_id: Option<String>,
 }
 
 /// A plain folder name: not empty, no separators, not starting with `.`.
@@ -697,7 +932,9 @@ pub async fn start(app: &AppHandle, req: StartRequest) -> Result<String> {
     }
     let mut version = req.version;
     check_folder_name("The version name", &version.name)?;
-    if !matches!(version.platform.as_str(), "windows" | "linux" | "macos") {
+    if !matches!(version.platform.as_str(), "windows" | "linux" | "macos")
+        && !crate::emulators::is_emulated(&version.platform)
+    {
         return Err(Error::invalid("Choose a platform."));
     }
     version.launch = version.launch.trim().to_string();
@@ -712,7 +949,12 @@ pub async fn start(app: &AppHandle, req: StartRequest) -> Result<String> {
     let source_dir = PathBuf::from(req.source_dir.trim());
     let files = {
         let dir = source_dir.clone();
-        blocking(move || scan(&dir)).await?
+        let only = req.only.clone();
+        if only.is_empty() {
+            blocking(move || scan(&dir)).await?
+        } else {
+            blocking(move || scan_only(&dir, &only)).await?
+        }
     };
     if files.iter().all(|f| f.size == 0) {
         return Err(Error::invalid("That folder has no files to upload."));
@@ -753,6 +995,10 @@ pub async fn start(app: &AppHandle, req: StartRequest) -> Result<String> {
         game_id,
         new_game,
         version,
+        title_id: req
+            .title_id
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty()),
         manifest: Manifest {
             format: 2,
             chunk_size: layout.chunk_size,
@@ -948,6 +1194,16 @@ fn spawn(
             Ok(f) => (true, None, Some(f.game_id), Some(f.version_id)),
             Err(e) => (false, (!paused).then(|| e.to_string()), None, None),
         };
+        let what = format!("{} {}", active.title, active.version_name);
+        match (&error, ok) {
+            (_, true) => crate::notify::send(
+                &app,
+                "Upload finished",
+                &format!("{what} is ready to download."),
+            ),
+            (Some(e), false) => crate::notify::send(&app, "Upload failed", &format!("{what}: {e}")),
+            (None, false) => {}
+        }
         let _ = app.emit(
             "uploads:finished",
             UploadDone {
@@ -1284,6 +1540,58 @@ mod tests {
             executable: false,
             mtime: 0,
         }
+    }
+
+    #[test]
+    fn picks_a_game_file_and_its_companions() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(
+            d.join("Game (Disc 1).cue"),
+            "FILE \"Game (Disc 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n",
+        )
+        .unwrap();
+        fs::write(d.join("Game (Disc 1).bin"), b"disc1").unwrap();
+        fs::write(
+            d.join("Game (Disc 2).cue"),
+            "FILE \"Game (Disc 2).bin\" BINARY\n",
+        )
+        .unwrap();
+        fs::write(d.join("Game (Disc 2).bin"), b"disc2").unwrap();
+        fs::write(
+            d.join("Game.m3u"),
+            "# discs\nGame (Disc 1).cue\nGame (Disc 2).cue\n",
+        )
+        .unwrap();
+        fs::write(d.join("Other.iso"), b"other").unwrap();
+        assert_eq!(game_files(d, "Other.iso"), vec!["Other.iso"]);
+        let m3u = game_files(d, "Game.m3u");
+        assert_eq!(m3u.len(), 5);
+        assert!(!m3u.contains(&"Other.iso".to_string()));
+        // Listed in the same order a folder walk would give.
+        let only = scan_only(d, &m3u).unwrap();
+        let walked: Vec<String> = scan(d)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .filter(|p| m3u.contains(p))
+            .collect();
+        assert_eq!(
+            only.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+            walked
+        );
+        let s = summarize_file(&d.join("Game (Disc 1).cue")).unwrap();
+        assert_eq!(s.only.len(), 2);
+        assert_eq!(s.title.as_deref(), Some("Game"));
+        // .cue could be several systems: the user picks.
+        assert_eq!(s.platform_guess, "");
+    }
+
+    #[test]
+    fn titles_from_file_names() {
+        assert_eq!(title_from_file("Some Game (USA) [!].iso"), "Some Game");
+        assert_eq!(title_from_file("my_game_v1.nsp"), "my game v1");
+        assert_eq!(folder_from_title("A: B?"), "A B");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
   import { app, attempt, toast } from '../lib/state.svelte';
-  import { bytes, eta, percent } from '../lib/format';
+  import { bytes, eta, percent, consolePlatforms, isConsole, platformLabel } from '../lib/format';
   import type { Platform, ScanSummary, UploadTargets, UploadView } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
 
@@ -34,6 +34,7 @@
   let versionName = $state('');
   let platform = $state<Platform>('linux');
   let launch = $state('');
+  let titleId = $state('');
   let setup = $state('');
   let channel = $state<'stable' | 'beta'>('stable');
   let makeCurrent = $state(true);
@@ -72,12 +73,33 @@
     const s = await attempt(ipc.uploadPickDir);
     if (!s) return;
     scan = s;
-    platform = s.platform_guess;
+    if (s.platform_guess) platform = s.platform_guess;
     launch = s.launch_candidates[0] ?? '';
     if (!newFolder) newFolder = s.folder_name;
     // Pre-select a game whose folder matches the picked folder's name.
     const match = games.find((g) => g.folder === s.folder_name);
     if (match && !gameId) gameId = match.id;
+  }
+
+  /** One console game file (ROM / ISO): just it and its companion files. */
+  async function pickFile() {
+    const s = await attempt(ipc.uploadPickFile);
+    if (!s) return;
+    scan = s;
+    if (s.platform_guess) platform = s.platform_guess;
+    launch = s.launch_candidates[0] ?? '';
+    const match = games.find(
+      (g) => g.folder === s.folder_name || (!!s.title && g.title === s.title),
+    );
+    if (match) {
+      mode = 'existing';
+      gameId = match.id;
+    } else {
+      mode = 'new';
+      newFolder = s.folder_name;
+      newTitle = s.title ?? '';
+    }
+    if (!versionName.trim()) versionName = '1.0';
   }
 
   async function start() {
@@ -103,6 +125,8 @@
           channel,
           make_current: makeCurrent,
         },
+        only: scan!.only,
+        ...(isConsole(platform) && titleId.trim() ? { title_id: titleId.trim() } : {}),
       }),
     );
     starting = false;
@@ -111,6 +135,7 @@
       scan = null;
       versionName = '';
       setup = '';
+      titleId = '';
       app.uploadTick++;
       ipc.uploadTargets().then((t) => (targets = t));
     }
@@ -188,15 +213,24 @@
   <div class="form">
     <div class="field">
       <div>
-        <div>Folder</div>
-        {#if scan}
+        <div>Files</div>
+        {#if scan && scan.only.length}
+          <code class="muted">{scan.only.join(', ')}</code>
+          <p class="muted small">From {scan.dir} · {scan.file_count} file{scan.file_count === 1 ? '' : 's'} · {bytes(scan.total_size)}</p>
+        {:else if scan}
           <code class="muted">{scan.dir}</code>
           <p class="muted small">{scan.file_count} files · {bytes(scan.total_size)}</p>
         {:else}
-          <p class="muted small">The version's files, as they should appear in its folder on the server.</p>
+          <p class="muted small">
+            PC game: choose its folder. Console game: choose the game file (ROM / ISO); only it
+            (and a disc's .cue/.bin or .m3u files) is uploaded.
+          </p>
         {/if}
       </div>
-      <button onclick={pickFolder}>{scan ? 'Change…' : 'Choose folder…'}</button>
+      <div class="buttons">
+        <button onclick={pickFolder}>Choose folder…</button>
+        <button onclick={pickFile}>Choose game file…</button>
+      </div>
     </div>
 
     {#if scan && targets}
@@ -225,14 +259,14 @@
             <p class="muted small">The game's folder name on the server.</p>
             {#if folderTaken}<p class="error small">That folder is already a game. Choose it under "Existing game".</p>{/if}
           </div>
-          <input bind:value={newFolder} placeholder="Celeste" />
+          <input bind:value={newFolder} placeholder="My Game" />
         </label>
         <label class="field">
           <div>
             <div>Title</div>
             <p class="muted small">Optional; the server can look it up.</p>
           </div>
-          <input bind:value={newTitle} placeholder="Celeste" />
+          <input bind:value={newTitle} placeholder="My Game" />
         </label>
         {#if (targets.libraries.length ?? 0) > 1}
           <label class="field">
@@ -259,13 +293,31 @@
           <option value="linux">Linux</option>
           <option value="windows">Windows</option>
           <option value="macos">macOS</option>
+          <optgroup label="Consoles (emulator)">
+            {#each consolePlatforms as p}<option value={p}>{platformLabel(p)}</option>{/each}
+          </optgroup>
         </select>
+        {#if isConsole(platform)}<p class="muted small">Played with an emulator (Settings → Emulators). The launch file is the game image.</p>{/if}
       </label>
+
+      {#if isConsole(platform)}
+        <label class="field">
+          <div>
+            <div>Title ID</div>
+            <p class="muted small">
+              Needed for save sync. Switch: the 16-character ID Eden shows (Properties). GameCube/Wii:
+              the 6-character game ID Dolphin shows. PSP: the disc ID (e.g. ABCD-12345). Leave empty
+              for retro systems.
+            </p>
+          </div>
+          <input bind:value={titleId} placeholder="Optional" />
+        </label>
+      {/if}
 
       <label class="field">
         <div>
-          <div>Launch command</div>
-          <p class="muted small">Program path inside the folder, then any arguments.</p>
+          <div>{isConsole(platform) ? 'Launch file' : 'Launch command'}</div>
+          <p class="muted small">{isConsole(platform) ? 'The game image inside the upload.' : 'Program path inside the folder, then any arguments.'}</p>
         </div>
         <input bind:value={launch} list="launch-candidates" placeholder="Game.exe" />
       </label>

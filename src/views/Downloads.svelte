@@ -2,16 +2,23 @@
   import { ipc } from '../lib/ipc';
   import { app, attempt, openGame } from '../lib/state.svelte';
   import { bytes, eta, percent, phaseLabel } from '../lib/format';
-  import type { DownloadsView } from '../lib/types';
+  import type { DownloadsView, GameEntry } from '../lib/types';
   import ProgressBar from '../components/ProgressBar.svelte';
+  import UpdateAllButton from '../components/UpdateAllButton.svelte';
 
-  let view = $state<DownloadsView>({ active: null, queued: [] });
+  let view = $state<DownloadsView>({ active: null, queued: [], paused: false });
+  let games = $state<GameEntry[]>([]);
 
   $effect(() => {
     app.libraryTick;
     attempt(ipc.downloads).then((v) => {
       if (v) view = v;
     });
+    // Cached library only, for "Update all".
+    ipc.library(false).then(
+      (l) => (games = l.games),
+      () => {},
+    );
   });
 
   // Live progress comes from events; the snapshot only fills the gap until the first one.
@@ -20,9 +27,23 @@
 </script>
 
 <div class="page">
-  <h1>Downloads</h1>
+  <div class="heading">
+    <h1>Downloads</h1>
+    <div class="actions">
+      {#if view.paused}
+        <button onclick={() => attempt(ipc.resumeAllDownloads)}>Resume all</button>
+      {:else if active || view.queued.length}
+        <button onclick={() => attempt(ipc.pauseAllDownloads)}>Pause all</button>
+      {/if}
+      <UpdateAllButton {games} />
+    </div>
+  </div>
 
-  {#if !active && view.queued.length === 0}
+  {#if view.paused}
+    <p class="muted paused">Downloads are paused. Nothing starts until you resume.</p>
+  {/if}
+
+  {#if !active && view.queued.length === 0 && !view.paused}
     <p class="muted empty">Nothing downloading.</p>
   {/if}
 
@@ -42,6 +63,11 @@
         {/if}
       </div>
       <ProgressBar value={percent(active.done_bytes, active.total_bytes)} />
+      {#if active.lan_bytes > 0}
+        <div class="muted small">
+          {bytes(active.lan_bytes)} from other PCs on your network · {bytes(active.server_bytes)} from the server
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -57,8 +83,21 @@
 </div>
 
 <style>
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
   h1 {
     margin-bottom: 24px;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+  .paused {
+    margin-bottom: 16px;
   }
   h3 {
     margin: 28px 0 12px;
@@ -87,6 +126,9 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
+  }
+  .small {
+    font-size: 12px;
   }
   .title {
     color: var(--text);

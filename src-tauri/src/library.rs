@@ -40,15 +40,21 @@ pub fn current_version<'a>(
 }
 
 /// Platforms whose builds this machine can run, most preferred first. On
-/// Linux, Windows builds run through Proton/Wine (see `compat`).
-pub fn runnable_platforms() -> &'static [&'static str] {
-    if cfg!(target_os = "linux") {
+/// Linux, Windows builds run through Proton/Wine (see `compat`); console
+/// builds run through an emulator (see `emulators`) and come last.
+pub fn runnable_platforms() -> Vec<&'static str> {
+    let native: &[&str] = if cfg!(target_os = "linux") {
         &["linux", "windows"]
     } else if cfg!(target_os = "windows") {
         &["windows"]
     } else {
         &["macos"]
-    }
+    };
+    native
+        .iter()
+        .copied()
+        .chain(crate::emulators::systems())
+        .collect()
 }
 
 pub fn is_runnable(platform: &str) -> bool {
@@ -114,6 +120,11 @@ pub struct GameEntry {
     pub installed: Option<InstalledInfo>,
     /// The build that's installed (or would be) runs through Proton/Wine.
     pub compat: bool,
+    /// When the game's first build was added to the server (RFC 3339), for
+    /// "Recently added" sorting.
+    pub added_at: Option<String>,
+    /// Size of the installed build, else of the one `install` would pick.
+    pub size: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -161,13 +172,29 @@ pub fn build_entry(
         install_dir: r.install_dir.display().to_string(),
         pinned: r.pinned,
     });
+    let size = record
+        .and_then(|r| r.version.as_ref())
+        .or(target.as_ref())
+        .map_or(0, |v| v.total_size);
     GameEntry {
+        added_at: added_at(&game.versions),
         game,
         status,
         target,
         installed,
         compat,
+        size,
     }
+}
+
+/// The oldest build's `created_at`: roughly when the game joined the library.
+pub fn added_at(versions: &[Version]) -> Option<String> {
+    versions
+        .iter()
+        .filter_map(|v| v.created_at.as_deref())
+        .filter_map(|t| chrono::DateTime::parse_from_rfc3339(t).ok().map(|d| (d, t)))
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, t)| t.to_string())
 }
 
 /// Last library response, kept on disk so the app works offline.
@@ -245,6 +272,47 @@ mod tests {
         assert_eq!(e.status, Status::Installed);
         let e = build_entry(game, None, false, Some(DlState::Queued), false);
         assert_eq!(e.status, Status::Queued);
+    }
+
+    #[test]
+    fn added_at_is_the_oldest_build() {
+        let mut a = v("a", "stable", true);
+        a.created_at = Some("2026-03-01T10:00:00Z".into());
+        let mut b = v("b", "stable", false);
+        b.created_at = Some("2026-01-15T08:00:00+02:00".into());
+        let mut c = v("c", "stable", false);
+        c.created_at = Some("not a date".into());
+        assert_eq!(
+            added_at(&[a.clone(), b, c]).as_deref(),
+            Some("2026-01-15T08:00:00+02:00")
+        );
+        assert_eq!(added_at(&[v("x", "stable", true)]), None);
+        assert_eq!(added_at(&[a]).as_deref(), Some("2026-03-01T10:00:00Z"));
+    }
+
+    #[test]
+    fn size_prefers_the_installed_build() {
+        let mut game: Game = serde_json::from_value(serde_json::json!({ "id": "g" })).unwrap();
+        let mut new = v("s2", "stable", true);
+        new.total_size = 2000;
+        let mut old = v("s1", "stable", false);
+        old.total_size = 1000;
+        game.versions = vec![new, old.clone()];
+        assert_eq!(
+            build_entry(game.clone(), None, false, None, false).size,
+            2000
+        );
+        let rec = InstallRecord {
+            game: game.clone(),
+            install_dir: "/x".into(),
+            version: Some(old),
+            pending: None,
+            pinned: false,
+            needs_setup: false,
+            compat_tool: None,
+            prefix_dir: None,
+        };
+        assert_eq!(build_entry(game, Some(&rec), false, None, false).size, 1000);
     }
 
     #[cfg(target_os = "linux")]

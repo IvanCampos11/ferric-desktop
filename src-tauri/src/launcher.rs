@@ -12,7 +12,6 @@ use std::{
     fs::{self, File},
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
-    time::Instant,
 };
 
 use chrono::{SecondsFormat, Utc};
@@ -29,7 +28,7 @@ use crate::{
     error::{Error, Result},
     fsutil,
     installs::InstallRecord,
-    paths,
+    paths, sessions,
     state::AppState,
 };
 
@@ -40,6 +39,14 @@ const MAX_SESSION_SECS: u64 = 7 * 24 * 60 * 60;
 pub struct Running(Mutex<HashMap<String, CancellationToken>>);
 
 impl Running {
+    pub fn insert(&self, game_id: &str, stop: CancellationToken) {
+        self.0.lock().insert(game_id.to_string(), stop);
+    }
+
+    pub fn remove(&self, game_id: &str) {
+        self.0.lock().remove(game_id);
+    }
+
     pub fn is_running(&self, game_id: &str) -> bool {
         self.0.lock().contains_key(game_id)
     }
@@ -61,7 +68,10 @@ struct GameError {
 
 /// How to start programs for one installed game.
 struct Plan {
+    game_id: String,
     dir: PathBuf,
+    /// Console builds: the system, played through an emulator.
+    system: Option<String>,
     log: PathBuf,
     compat: Option<CompatPlan>,
 }
@@ -102,6 +112,9 @@ impl Plan {
             None
         };
         Ok(Self {
+            game_id: record.game.id.clone(),
+            system: crate::emulators::is_emulated(&version.platform)
+                .then(|| version.platform.clone()),
             dir: record.install_dir.clone(),
             log: state.paths.data.join("logs").join(format!("{folder}.log")),
             compat,
@@ -117,9 +130,15 @@ impl Plan {
                 exe.strip_prefix(&self.dir).unwrap_or(&exe).display()
             )));
         }
-        let mut cmd = match &self.compat {
-            None => native_command(&self.dir, &exe, args),
-            Some(c) => compat::command(
+        let mut cmd = match (&self.system, &self.compat) {
+            // Console game: the launch file is the ROM, opened by an emulator.
+            (Some(system), _) => {
+                let mut c = crate::emulators::command(system, &exe)?;
+                c.current_dir(&self.dir);
+                c
+            }
+            (None, None) => native_command(&self.dir, &exe, args),
+            (None, Some(c)) => compat::command(
                 &c.runner,
                 compat::Launch {
                     exe: &exe,
@@ -132,6 +151,8 @@ impl Plan {
             )?,
         };
         cmd.stdin(Stdio::null());
+        // Inherited by everything the game starts, so it can be found later.
+        cmd.env(crate::sessions::ENV_GAME_ID, &self.game_id);
         match open_log(&self.log) {
             Ok((out, err)) => {
                 cmd.stdout(out).stderr(err);
@@ -141,6 +162,8 @@ impl Plan {
                 cmd.stdout(Stdio::null()).stderr(Stdio::null());
             }
         }
+        // Inherited by everything the game starts, so it can be found later.
+        cmd.env(crate::sessions::ENV_GAME_ID, &self.game_id);
         Ok(cmd)
     }
 
@@ -258,11 +281,7 @@ fn start(app: &AppHandle, state: &AppState, game_id: &str) -> Result<()> {
     };
 
     let stop = CancellationToken::new();
-    state
-        .running
-        .0
-        .lock()
-        .insert(game_id.to_string(), stop.clone());
+    state.running.insert(game_id, stop.clone());
     let _ = app.emit("library:changed", ());
     tauri::async_runtime::spawn(monitor(
         app.clone(),
@@ -302,30 +321,38 @@ async fn monitor(
             child = spawn(&mut game_cmd, "the game")?;
         }
         // Fresh per session and kept with the report until the server has
-        // it, so retries never count a session twice.
-        let session_id = api::new_session_id();
-        let started_at = Utc::now();
-        let clock = Instant::now();
+        // it, so retries never count a session twice. Written to disk so a
+        // restarted Ferric still knows the game is running.
+        let session = sessions::Session {
+            game_id: game_id.clone(),
+            session_id: api::new_session_id(),
+            started_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+            install_dir: plan.dir.clone(),
+            prefix: plan.compat.as_ref().map(|c| c.prefix.clone()),
+            log: plan.log.clone(),
+        };
+        sessions::save(&state.paths.data, &session);
         plan.wait(&mut child, &stop).await?;
-        Ok(Some((session_id, started_at, clock.elapsed().as_secs())))
+        // Launchers often start the real game and exit: keep going until
+        // nothing of the game is left (Stop kills what remains).
+        let matcher = sessions::Matcher::new(
+            &game_id,
+            &plan.dir,
+            plan.compat.as_ref().map(|c| c.prefix.as_path()),
+        );
+        sessions::wait_until_gone(matcher, stop.clone()).await;
+        Ok(Some(session))
     }
     .await;
 
-    state.running.0.lock().remove(&game_id);
+    state.running.remove(&game_id);
     let _ = app.emit("library:changed", ());
     match result {
-        Ok(Some((session_id, started_at, secs))) => {
-            let report = PlaytimeReport {
-                game_id: game_id.clone(),
-                started_at: started_at.to_rfc3339_opts(SecondsFormat::Secs, true),
-                duration_seconds: secs.min(MAX_SESSION_SECS),
-                session_id,
-            };
-            report_playtime(&state, report).await;
-        }
-        Ok(None) => {}
+        Ok(Some(session)) => finish(&app, &session, Utc::now()).await,
+        Ok(None) => cloudsaves::after_exit(&app, &game_id).await,
         Err(e) => {
             log::error!("game {game_id} failed: {e}");
+            sessions::remove(&state.paths.data, &game_id);
             let _ = app.emit(
                 "game:error",
                 GameError {
@@ -333,10 +360,34 @@ async fn monitor(
                     message: e.to_string(),
                 },
             );
+            // Also after a crash: the saves may still have changed.
+            cloudsaves::after_exit(&app, &game_id).await;
         }
     }
-    // Also after a crash or Stop: the saves may still have changed.
-    cloudsaves::after_exit(&app, &game_id).await;
+}
+
+/// A play session is over: report its playtime, forget it, sync saves.
+pub(crate) async fn finish(
+    app: &AppHandle,
+    session: &sessions::Session,
+    ended: chrono::DateTime<Utc>,
+) {
+    let state = app.state::<AppState>();
+    let secs = chrono::DateTime::parse_from_rfc3339(&session.started_at)
+        .map(|start| (ended - start.with_timezone(&Utc)).num_seconds().max(0) as u64)
+        .unwrap_or(0);
+    if secs > 0 {
+        let report = PlaytimeReport {
+            game_id: session.game_id.clone(),
+            started_at: session.started_at.clone(),
+            duration_seconds: secs.min(MAX_SESSION_SECS),
+            session_id: session.session_id.clone(),
+        };
+        report_playtime(&state, report).await;
+        crate::playtime::record_local(&state, &session.game_id, secs.min(MAX_SESSION_SECS), ended);
+    }
+    sessions::remove(&state.paths.data, &session.game_id);
+    cloudsaves::after_exit(app, &session.game_id).await;
 }
 
 /// Waits for the process to exit, killing it if `stop` fires.

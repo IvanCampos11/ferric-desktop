@@ -3,22 +3,31 @@
 mod api;
 mod artwork;
 mod auth;
+mod autostart;
 mod cloudsaves;
 mod commands;
 mod compat;
 mod downloads;
+mod emulators;
 mod error;
 mod fsutil;
+mod gamepad;
 mod hostenv;
 mod import;
 mod installs;
+mod lan;
 mod launcher;
 mod library;
+mod notify;
 mod pairing;
 mod paths;
+mod playtime;
 mod saves;
+mod sessions;
 mod settings;
 mod state;
+mod tray;
+mod tv;
 mod updates;
 mod uploads;
 
@@ -28,12 +37,14 @@ pub fn run() {
     raise_open_file_limit();
     tauri::Builder::default()
         // Must be first: a second launch just focuses the existing window.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            tray::show_window(app);
+            tv::on_second_launch(app, &args);
         }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![tray::AUTOSTART_ARG]),
+        ))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -42,15 +53,37 @@ pub fn run() {
         // Used from Rust only; the webview has no permission to call them.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
+        .manage(lan::Lan::default())
+        .manage(tray::Tray::default())
+        .manage(tv::TvLaunch::from_env())
         .register_asynchronous_uri_scheme_protocol(artwork::SCHEME, artwork::protocol)
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
             app.manage(state);
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
+            sessions::reattach(app.handle().clone());
+            lan::apply(app.handle());
+            lan::start_backfill(app.handle().clone());
+            tray::setup(app.handle());
+            autostart::sync(app.handle());
+            // The window starts hidden (see tauri.conf.json) so a start in
+            // the tray doesn't flash it.
+            if !tray::start_hidden(app.handle()) {
+                tray::show_window(app.handle());
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && tray::hides_on_close(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -65,6 +98,9 @@ pub fn run() {
             commands::verify_game,
             commands::cancel_download,
             commands::downloads_get,
+            commands::downloads_pause_all,
+            commands::downloads_resume_all,
+            commands::quit_app,
             commands::uninstall_game,
             commands::launch_game,
             commands::saves_resolve,
@@ -79,6 +115,7 @@ pub fn run() {
             commands::upload_targets,
             commands::upload_pick_dir,
             commands::upload_scan,
+            commands::upload_pick_file,
             commands::upload_start,
             commands::uploads_list,
             commands::upload_resume,
@@ -86,7 +123,10 @@ pub fn run() {
             commands::upload_cancel,
             commands::settings_get,
             commands::settings_update,
+            commands::lan_status,
             commands::pick_library_dir,
+            emulators::emulators_get,
+            emulators::emulator_pick,
             import::import_candidates,
             import::import_pick_dir,
             import::import_preview,
@@ -94,6 +134,9 @@ pub fn run() {
             updates::update_check,
             updates::update_install,
             updates::update_open_page,
+            tv::tv_start,
+            tv::tv_fullscreen,
+            tv::tv_focus,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferric");

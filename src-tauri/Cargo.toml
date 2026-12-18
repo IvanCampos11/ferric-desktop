@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Desktop client for the Ferric game server"
 edition = "2021"
 license = "AGPL-3.0-only"
-rust-version = "1.82"
+rust-version = "1.84"
 
 [lib]
 # The `_lib` suffix avoids a name clash with the binary on Windows.
@@ -15,20 +15,25 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
 # The XDG desktop portal gives the desktop's native file dialog (KDE, GNOME...)
 # instead of GTK's own chooser, which also spams GLib-CRITICAL warnings on
 # GLib 2.76+.
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-log = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dirs = "6"
+gilrs = "0.11"
 globset = "0.4"
 hex = "0.4"
+hmac = "0.12"
+if-addrs = "0.13"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 log = "0.4"
 parking_lot = "0.12"
@@ -36,8 +41,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "net", "process", "sync", "time"] }
 tokio-util = "0.7"
 url = "2"
 uuid = { version = "1", features = ["v4"] }

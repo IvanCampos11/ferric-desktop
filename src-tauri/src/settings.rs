@@ -19,6 +19,28 @@ pub struct Settings {
     pub device_name: String,
     /// Default tool for Windows games on Linux (`None` = pick the best).
     pub compat_tool: Option<String>,
+    /// Emulator id → program the user picked (Settings → Emulators).
+    pub emulators: std::collections::BTreeMap<String, String>,
+    /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
+    pub app_prereleases: bool,
+    /// Desktop notifications for background events (see `notify`).
+    pub notifications: bool,
+    /// Download from other PCs on the network that have the version (`lan`).
+    pub lan_download: bool,
+    /// Share installed games with other PCs on the network.
+    pub lan_share: bool,
+    /// Upload limit for sharing, in MB/s (0 = no limit).
+    pub lan_upload_limit_mbps: u32,
+    /// TCP port for sharing (0 = any free port).
+    pub lan_port: u16,
+    /// Closing the window hides it to the tray (when there is one).
+    pub close_to_tray: bool,
+    /// Start Ferric when the user logs in.
+    pub start_with_system: bool,
+    /// When started with the system, stay in the tray instead of opening the window.
+    pub start_minimized: bool,
+    /// Open the fullscreen TV mode instead of the normal window.
+    pub start_in_tv: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +53,17 @@ impl Default for Settings {
             max_parallel_downloads: 8,
             device_name: default_device_name(),
             compat_tool: None,
+            app_prereleases: false,
+            notifications: true,
+            lan_download: true,
+            lan_share: true,
+            lan_upload_limit_mbps: 0,
+            lan_port: 0,
+            close_to_tray: true,
+            start_with_system: false,
+            start_minimized: false,
+            start_in_tv: false,
+            emulators: Default::default(),
         }
     }
 }
@@ -44,6 +77,16 @@ pub struct SettingsPatch {
     pub device_name: Option<String>,
     /// A tool id, or `""` for automatic.
     pub compat_tool: Option<String>,
+    pub app_prereleases: Option<bool>,
+    pub notifications: Option<bool>,
+    pub lan_download: Option<bool>,
+    pub lan_share: Option<bool>,
+    pub lan_upload_limit_mbps: Option<u32>,
+    pub lan_port: Option<u16>,
+    pub close_to_tray: Option<bool>,
+    pub start_with_system: Option<bool>,
+    pub start_minimized: Option<bool>,
+    pub start_in_tv: Option<bool>,
 }
 
 impl Settings {
@@ -67,6 +110,46 @@ impl Settings {
                 return Err(Error::invalid("Device name must be 1–64 characters."));
             }
             self.device_name = name.to_string();
+        }
+        if let Some(p) = patch.app_prereleases {
+            self.app_prereleases = p;
+        }
+        if let Some(n) = patch.notifications {
+            self.notifications = n;
+        }
+        if let Some(v) = patch.lan_download {
+            self.lan_download = v;
+        }
+        if let Some(v) = patch.lan_share {
+            self.lan_share = v;
+        }
+        if let Some(v) = patch.lan_upload_limit_mbps {
+            self.lan_upload_limit_mbps = v.min(10_000);
+        }
+        if let Some(port) = patch.lan_port {
+            if port != 0 && port < 1024 {
+                return Err(Error::invalid(
+                    "Use a port from 1024 to 65535, or 0 to pick one automatically.",
+                ));
+            }
+            if port == crate::lan::proto::DISCOVERY_PORT {
+                return Err(Error::invalid(format!(
+                    "Port {port} is used for finding other PCs. Choose another one."
+                )));
+            }
+            self.lan_port = port;
+        }
+        if let Some(v) = patch.close_to_tray {
+            self.close_to_tray = v;
+        }
+        if let Some(v) = patch.start_with_system {
+            self.start_with_system = v;
+        }
+        if let Some(v) = patch.start_minimized {
+            self.start_minimized = v;
+        }
+        if let Some(v) = patch.start_in_tv {
+            self.start_in_tv = v;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

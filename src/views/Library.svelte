@@ -1,16 +1,34 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
   import { app, attempt, openGame } from '../lib/state.svelte';
-  import { ago, percent } from '../lib/format';
+  import { ago, duration, percent } from '../lib/format';
   import type { GameEntry, GameStatus } from '../lib/types';
+  import {
+    filterOptions,
+    loadFilter,
+    loadSort,
+    matches,
+    saveFilter,
+    saveSort,
+    sortOptions,
+    sorted,
+    titleOf,
+    type FilterBy,
+    type SortBy,
+  } from '../lib/librarySort';
   import Cover from '../components/Cover.svelte';
+  import GameMenu from '../components/GameMenu.svelte';
+  import UpdateAllButton from '../components/UpdateAllButton.svelte';
   import GameDetail from './GameDetail.svelte';
 
   let games = $state<GameEntry[]>([]);
   let offline = $state(false);
   let query = $state('');
-  let installedOnly = $state(false);
+  let sortBy = $state<SortBy>(loadSort());
+  let filterBy = $state<FilterBy>(loadFilter());
   let refreshing = $state(false);
+  let search: HTMLInputElement | undefined = $state();
+  let menu = $state<{ entry: GameEntry; x: number; y: number } | null>(null);
 
   async function load(refresh: boolean) {
     refreshing = refresh;
@@ -30,18 +48,61 @@
     first = false;
   });
 
-  const titleOf = (g: GameEntry) => g.game.title ?? g.game.slug ?? g.game.id;
   const onDisk = (g: GameEntry) => g.status !== 'not_installed' && g.status !== 'unavailable';
 
   const visible = $derived(
-    games
-      .filter((g) => {
-        if (installedOnly && !g.installed) return false;
+    sorted(
+      games.filter((g) => {
+        if (!matches(g, filterBy)) return false;
         const q = query.trim().toLowerCase();
         return !q || titleOf(g).toLowerCase().includes(q);
-      })
-      .sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' })),
+      }),
+      sortBy,
+    ),
   );
+
+  $effect(() => saveSort(sortBy));
+  $effect(() => saveFilter(filterBy));
+
+  // Ctrl/Cmd+F (handled in App) lands here.
+  $effect(() => {
+    if (app.focusSearch && search) {
+      app.focusSearch = false;
+      search.focus();
+      search.select();
+    }
+  });
+
+  // Esc on a game page goes back to the library home, unless a menu, dialog
+  // or text field has it.
+  function onWindowKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.defaultPrevented || menu || app.view !== 'game') return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (document.querySelector('[role="dialog"]')) return;
+    e.preventDefault();
+    app.view = 'library';
+  }
+
+  // Right click, the menu key or Shift+F10. Keyboard-opened menus have no
+  // pointer position, so they open at the element.
+  function openMenu(e: MouseEvent, entry: GameEntry) {
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (x === 0 && y === 0) {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      x = r.left + 16;
+      y = r.top + r.height / 2;
+    }
+    menu = { entry, x, y };
+  }
+
+  function closeMenu() {
+    const id = menu?.entry.game.id;
+    menu = null;
+    // Give focus back to the tile the menu was opened from.
+    if (id) (document.getElementById(`row-${id}`) ?? document.getElementById(`card-${id}`))?.focus();
+  }
 
   // Sidebar groups: what's on this computer first, then everything else.
   const groups = $derived(
@@ -83,17 +144,24 @@
   }
 </script>
 
+<svelte:window onkeydown={onWindowKey} />
+
 <div class="library">
   <aside class="sidebar">
     <div class="tools">
-      <input type="search" placeholder="Search games" aria-label="Search games" bind:value={query} />
+      <input type="search" placeholder="Search games" aria-label="Search games" title="Search (Ctrl+F)" bind:value={query} bind:this={search} />
       <button class="icon" title="Refresh from the server" aria-label="Refresh" onclick={() => load(true)} disabled={refreshing}>
         <span class:spin={refreshing}>⟳</span>
       </button>
     </div>
     <div class="filters">
       <button class="home" class:active={!selectedId} onclick={() => (app.view = 'library')}>Home</button>
-      <label class="toggle"><input type="checkbox" bind:checked={installedOnly} /> Installed only</label>
+      <select aria-label="Show" title="Show" bind:value={filterBy}>
+        {#each filterOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+      </select>
+      <select aria-label="Sort by" title="Sort by" bind:value={sortBy}>
+        {#each sortOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+      </select>
     </div>
 
     {#if offline}
@@ -113,6 +181,7 @@
             role="option"
             aria-selected={g.game.id === selectedId}
             onclick={() => openGame(g.game.id)}
+            oncontextmenu={(e) => openMenu(e, g)}
             title={title}
           >
             <span class="thumb"><Cover url={g.game.cover_url} title="" /></span>
@@ -138,27 +207,35 @@
     {:else}
       <div class="page home">
         {#if recent.length}
-          <h2>Recent games</h2>
+          <h2>Recently played</h2>
           <div class="shelf recent">
             {#each recent as g (g.game.id)}
-              <button class="card wide" onclick={() => openGame(g.game.id)} title={titleOf(g)}>
+              <button class="card wide" onclick={() => openGame(g.game.id)} oncontextmenu={(e) => openMenu(e, g)} title={titleOf(g)}>
                 <Cover url={g.game.banner_url ?? g.game.cover_url} title={titleOf(g)} wide />
                 <span class="overlay">
                   <span class="otitle">{titleOf(g)}</span>
-                  {#if g.game.playtime?.last_played_at}<span class="when">{ago(g.game.playtime.last_played_at)}</span>{/if}
+                  {#if g.game.playtime?.last_played_at}
+                    <span class="when">
+                      {ago(g.game.playtime.last_played_at)}
+                      {#if g.game.playtime.total_seconds > 0} · {duration(g.game.playtime.total_seconds)}{/if}
+                    </span>
+                  {/if}
                 </span>
               </button>
             {/each}
           </div>
         {/if}
-        <h2>All games <span class="muted">({visible.length})</span></h2>
+        <div class="heading">
+          <h2>All games <span class="muted">({visible.length})</span></h2>
+          <UpdateAllButton {games} />
+        </div>
         {#if visible.length === 0}
           <p class="muted">{games.length === 0 ? 'No games yet. Ask your server admin to add some.' : 'No games match.'}</p>
         {:else}
           <div class="shelf">
             {#each visible as g (g.game.id)}
               {@const title = titleOf(g)}
-              <button class="card" onclick={() => openGame(g.game.id)} {title}>
+              <button id="card-{g.game.id}" class="card" onclick={() => openGame(g.game.id)} oncontextmenu={(e) => openMenu(e, g)} {title}>
                 <Cover url={g.game.cover_url} {title} />
                 {#if g.status === 'downloading' && app.download?.game_id === g.game.id}
                   <div class="progress" style="width: {percent(app.download.done_bytes, app.download.total_bytes)}%"></div>
@@ -174,6 +251,10 @@
     {/if}
   </section>
 </div>
+
+{#if menu}
+  {#key menu}<GameMenu entry={menu.entry} x={menu.x} y={menu.y} onclose={closeMenu} />{/key}
+{/if}
 
 <style>
   .library {
@@ -236,12 +317,28 @@
   .home.active {
     background: var(--surface-3);
   }
-  .toggle {
+  .filters select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    font-size: 12px;
+    background: var(--bg);
+  }
+  .heading {
     display: flex;
     align-items: center;
-    gap: 6px;
-    color: var(--muted);
-    font-size: 12px;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 28px;
+  }
+  .heading:first-child {
+    margin-top: 0;
+  }
+  .heading h2 {
+    margin: 4px 0 14px;
+  }
+  .heading :global(button) {
+    margin-bottom: 10px;
   }
   .notice {
     margin: 10px 12px 0;
@@ -335,9 +432,6 @@
     text-transform: uppercase;
     color: var(--muted);
     margin: 4px 0 14px;
-  }
-  .home h2 ~ h2 {
-    margin-top: 28px;
   }
   .shelf {
     display: grid;

@@ -1,6 +1,33 @@
 // Mirrors the Rust types sent over IPC. Keep in sync with src-tauri/src.
 
-export type Platform = 'windows' | 'linux' | 'macos';
+export type Platform =
+  | 'windows'
+  | 'linux'
+  | 'macos'
+  // Consoles, played through an emulator.
+  | 'switch'
+  | 'gamecube'
+  | 'wii'
+  | 'nes'
+  | 'snes'
+  | 'n64'
+  | 'gb'
+  | 'gbc'
+  | 'gba'
+  | 'nds'
+  | 'genesis'
+  | 'ps1'
+  | 'ps2'
+  | 'psp';
+
+export interface EmulatorView {
+  id: string;
+  name: string;
+  systems: string[];
+  program: string | null;
+  source: string | null;
+  picked: string | null;
+}
 
 export interface AppError {
   kind: string;
@@ -58,6 +85,8 @@ export interface AppInfo {
   version: string;
   platform: Platform;
   asset_base: string;
+  /** A tray icon is up (on Linux it needs libayatana-appindicator). */
+  tray: boolean;
 }
 
 export interface Me {
@@ -154,6 +183,10 @@ export interface GameEntry {
   } | null;
   /** Runs through Proton/Wine (a Windows build on Linux). */
   compat: boolean;
+  /** When the game's first build was added to the server. */
+  added_at: string | null;
+  /** Size of the installed build, else of the one an install would pick. */
+  size: number;
 }
 
 export interface LibraryView {
@@ -256,11 +289,16 @@ export interface ActiveDownload {
   done_bytes: number;
   total_bytes: number;
   bytes_per_sec: number;
+  /** Downloaded from other PCs on the network / from the server, this job. */
+  lan_bytes: number;
+  server_bytes: number;
 }
 
 export interface DownloadsView {
   active: ActiveDownload | null;
   queued: { game_id: string; title: string; version_name: string }[];
+  /** "Pause all": nothing starts until resumed. */
+  paused: boolean;
 }
 
 export interface DownloadFinished {
@@ -278,10 +316,50 @@ export interface Settings {
   max_parallel_downloads: number;
   device_name: string;
   compat_tool: string | null;
+  app_prereleases: boolean;
+  /** Desktop notifications while Ferric is in the background. */
+  notifications: boolean;
+  /** Download from other PCs on the network that have the version. */
+  lan_download: boolean;
+  /** Share installed games with other PCs on the network. */
+  lan_share: boolean;
+  /** MB/s, 0 = no limit. */
+  lan_upload_limit_mbps: number;
+  /** 0 = any free port. */
+  lan_port: number;
+  /** Closing the window hides it to the tray. */
+  close_to_tray: boolean;
+  start_with_system: boolean;
+  /** Stay in the tray on start. */
+  start_minimized: boolean;
+  /** Open TV mode on start. */
+  start_in_tv: boolean;
+}
+
+export interface LanStatus {
+  sharing: boolean;
+  port: number | null;
+  error: string | null;
 }
 
 export type SettingsPatch = Partial<
-  Pick<Settings, 'library_dir' | 'beta' | 'max_parallel_downloads' | 'device_name'>
+  Pick<
+    Settings,
+    | 'library_dir'
+    | 'beta'
+    | 'max_parallel_downloads'
+    | 'device_name'
+    | 'app_prereleases'
+    | 'notifications'
+    | 'lan_download'
+    | 'lan_share'
+    | 'lan_upload_limit_mbps'
+    | 'lan_port'
+    | 'close_to_tray'
+    | 'start_with_system'
+    | 'start_minimized'
+    | 'start_in_tv'
+  >
 > & {
   /** A tool id, or '' for automatic. */
   compat_tool?: string;
@@ -307,8 +385,11 @@ export interface ScanSummary {
   folder_name: string;
   file_count: number;
   total_size: number;
-  platform_guess: Platform;
+  platform_guess: Platform | '';
   launch_candidates: string[];
+  /** Set when a single game file was picked: only these files upload. */
+  only: string[];
+  title: string | null;
 }
 
 export interface UploadVersion {
@@ -325,6 +406,9 @@ export interface StartUploadRequest {
   game_id: string | null;
   new_game: { folder: string; title?: string; library_id?: string } | null;
   version: UploadVersion;
+  /** Upload only these files (relative to source_dir); empty = everything. */
+  only?: string[];
+  title_id?: string;
 }
 
 export type UploadPhase = 'hashing' | 'checking' | 'uploading' | 'finishing';
