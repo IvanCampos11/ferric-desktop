@@ -55,7 +55,7 @@
 
 <style>
   .row {
-    margin-bottom: 1.4em;
+    margin-bottom: 0.7em;
   }
   h2 {
     font-size: 1.15em;
@@ -72,8 +72,12 @@
     display: flex;
     gap: 1.1em;
     overflow-x: hidden;
-    /* Room for the focus ring and the scaled tile. */
-    padding: 0.6em var(--pad-x) 0.8em;
+    /* Room for the focus ring and the scaled tile, since overflow-x: hidden
+       clips vertically too. A focused tile grows 3% of its height (about 0.45em
+       at 1080p) on each side and its ring sticks out another 0.4em; 1.1em on
+       top and 1em below leave a little to spare (the shadow reaches further
+       down, but faintly). */
+    padding: 1.1em var(--pad-x) 1em;
     scroll-padding: 0 var(--pad-x);
   }
   .empty {
