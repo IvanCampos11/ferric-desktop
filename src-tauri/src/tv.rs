@@ -3,7 +3,8 @@
 //! The frontend decides what to show; this module only answers whether to
 //! start in TV mode (the `--tv` argument or Settings → "Start in TV mode") and
 //! switches the window in and out of fullscreen, which the webview has no
-//! permission to do itself.
+//! permission to do itself. Controllers are read natively while TV mode is on
+//! (see `gamepad.rs`).
 //!
 //! Emits `tv:enter` when another launch asks for TV mode (a `--tv` shortcut
 //! started while Ferric is already running).
@@ -59,9 +60,11 @@ pub fn tv_start(state: State<'_, AppState>, launch: State<'_, TvLaunch>) -> bool
     )
 }
 
-/// Fullscreen on entering TV mode, back to a normal window on leaving it.
+/// Fullscreen on entering TV mode, back to a normal window on leaving it. The
+/// controllers are read natively for as long as TV mode is on.
 #[tauri::command]
 pub fn tv_fullscreen(app: AppHandle, on: bool) -> Result<()> {
+    crate::gamepad::set_enabled(&app, on);
     if let Some(w) = app.get_webview_window("main") {
         w.set_fullscreen(on)?;
         if on {

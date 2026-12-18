@@ -103,8 +103,10 @@ builds work, but only run native games.
   between rows; on a keyboard, the arrow keys, Enter, Esc (also opens the menu
   on the home screen), F1 for the menu and Page Up/Down. While a game runs,
   the controller belongs to the game; Ferric comes back to the front when it
-  exits. Controllers go through the webview's Gamepad API: on Linux that
-  needs a WebKitGTK built with gamepad support (libmanette).
+  exits. Controllers are read natively (gilrs) while TV mode is on, so they
+  keep working after a game exits even if the window didn't get focus back;
+  the webview's Gamepad API is used as well. On Linux your user needs read
+  access to `/dev/input/event*` (the usual `input` group or a udev rule).
 - **Save locations.** PCGamingWiki paths are resolved and can be opened in one
   click. For a Windows build running through Proton, the *Windows* save
   locations are used, resolved inside the game's prefix (`{appdata}` →
@@ -193,9 +195,9 @@ Remove it with `sudo pacman -R ferric-desktop`; your data stays in
 
 ## Development
 
-Prerequisites: Rust (1.82+), Node 20+, and the
+Prerequisites: Rust (1.84+), Node 20+, and the
 [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.
-On Linux that means `webkit2gtk-4.1`, plus a Secret Service provider (GNOME
+On Linux that means `webkit2gtk-4.1` and `libudev` (for controllers), plus a Secret Service provider (GNOME
 Keyring or KWallet) for token storage.
 
 ```sh
@@ -243,6 +245,7 @@ src-tauri/src/
   notify.rs        Desktop notifications while the window is in the background
   tray.rs          Tray icon and menu, hide-on-close, Quit
   tv.rs            TV mode: --tv argument, start setting, fullscreen
+  gamepad.rs       Native controller reading for TV mode (gilrs), sent as tv:pads
   autostart.rs     "Start with the system" login entry
   saves.rs         PCGamingWiki path variables → real paths (native or inside a prefix)
   cloudsaves.rs    Cloud saves: snapshot zips, fingerprints, sync/conflict logic

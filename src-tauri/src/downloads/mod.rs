@@ -121,7 +121,7 @@ impl Progress {
     }
 
     // `fetch_update` is deprecated in newer Rust in favour of `try_update`,
-    // which doesn't exist in our minimum version (1.82).
+    // which doesn't exist in our minimum version (1.84).
     #[allow(deprecated)]
     pub fn sub(&self, n: u64) {
         let _ = self

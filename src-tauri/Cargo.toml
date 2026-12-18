@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Desktop client for the Ferric game server"
 edition = "2021"
 license = "AGPL-3.0-only"
-rust-version = "1.82"
+rust-version = "1.84"
 
 [lib]
 # The `_lib` suffix avoids a name clash with the binary on Windows.
@@ -29,6 +29,7 @@ tauri-plugin-updater = "2"
 
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dirs = "6"
+gilrs = "0.11"
 globset = "0.4"
 hex = "0.4"
 hmac = "0.12"

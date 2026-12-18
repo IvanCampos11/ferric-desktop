@@ -108,6 +108,12 @@ export const ipc = {
   tvFocus: () => invoke<void>('tv_focus'),
 };
 
+/** A controller as read natively: W3C standard button order, y down-positive. */
+export interface NativePad {
+  buttons: boolean[];
+  axes: number[];
+}
+
 interface EventMap {
   'update:available': UpdateInfo;
   'update:progress': UpdateProgress;
@@ -125,6 +131,8 @@ interface EventMap {
   'uploads:changed': null;
   /** Another launch asked for TV mode (`--tv`). */
   'tv:enter': null;
+  /** Every connected controller, whenever one changes (read natively in TV mode). */
+  'tv:pads': NativePad[];
 }
 
 export function on<K extends keyof EventMap>(

@@ -47,6 +47,10 @@
     gap: 0.4em;
     text-align: left;
     transition: transform 0.12s ease-out;
+    /* Where scrollIntoView (focus.ts) leaves the tile in the scrolling page.
+       The top shows the row's heading and the tiles' padding above this tile
+       (about 3.2em); the bottom keeps the scaled name clear of the edge. */
+    scroll-margin: 4em 0 1.2em;
   }
   .tile :global(.cover) {
     border-radius: 10px;
