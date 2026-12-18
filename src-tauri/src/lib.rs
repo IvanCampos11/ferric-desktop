@@ -11,6 +11,7 @@ mod downloads;
 mod emulators;
 mod error;
 mod fsutil;
+mod gamepad;
 mod hostenv;
 mod import;
 mod installs;

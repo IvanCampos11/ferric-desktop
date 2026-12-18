@@ -21,6 +21,7 @@ depends=(
   'gtk3'
   'hicolor-icon-theme'
   'libsoup3'
+  'systemd-libs'
   'wayland'
   'webkit2gtk-4.1'
   'xdg-desktop-portal'
