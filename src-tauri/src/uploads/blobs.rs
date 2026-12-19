@@ -1,6 +1,5 @@
 //! Finding and reading the blobs (chunks and packs) of a manifest.
 
-use super::*;
 use std::{
     collections::HashMap,
     fs::{self, File},
@@ -8,10 +7,7 @@ use std::{
     path::Path,
 };
 
-use crate::{
-    api::{Manifest, Pack},
-    error::{Error, Result},
-};
+use crate::api::Manifest;
 
 /// Where a blob's bytes come from.
 #[derive(Debug, Clone, Copy, PartialEq)]

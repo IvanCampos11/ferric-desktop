@@ -1,14 +1,9 @@
 //! Scanning the folder to upload: file list, game-file detection, titles.
 
 use super::*;
-use std::{
-    fs::{self, File},
-    path::Path,
-    time::UNIX_EPOCH,
-};
+use std::{fs, path::Path, time::UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 use crate::{
     error::{Error, Result},

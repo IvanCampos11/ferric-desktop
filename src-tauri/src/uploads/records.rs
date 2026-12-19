@@ -7,12 +7,11 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
 use crate::{
     api::Manifest,
     error::{Error, Result},
-    fsutil, paths,
+    fsutil,
     state::AppState,
 };
 

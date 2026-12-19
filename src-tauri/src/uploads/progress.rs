@@ -1,6 +1,5 @@
 //! Running uploads: phases, progress counters and the progress events.
 
-use super::*;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
