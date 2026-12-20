@@ -74,6 +74,19 @@ pub fn tv_fullscreen(app: AppHandle, on: bool) -> Result<()> {
     Ok(())
 }
 
+/// What the native controller reader last reported (also sent as `tv:pads`),
+/// for a frontend that started listening after it did.
+#[tauri::command]
+pub fn tv_pads() -> crate::gamepad::Snapshot {
+    crate::gamepad::latest()
+}
+
+/// Puts a controller problem the webview noticed into the log file.
+#[tauri::command]
+pub fn tv_log(message: String) {
+    log::warn!("TV mode: {}", message.chars().take(300).collect::<String>());
+}
+
 /// Brings the window back to the front after a game exits.
 #[tauri::command]
 pub fn tv_focus(app: AppHandle) {

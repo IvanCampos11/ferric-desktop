@@ -25,12 +25,23 @@
   let lastFocus: string | null = null;
 
   let first = true;
+  // Answers can arrive out of order: only the latest request counts, or an
+  // old "running" could outlive the game and keep input paused.
+  let requests = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     app.libraryTick;
     const refresh = first;
     first = false;
+    const mine = ++requests;
+    clearTimeout(retry);
     attempt(() => ipc.library(refresh)).then((v) => {
-      if (!v) return;
+      if (mine !== requests) return;
+      if (!v) {
+        // Don't stay on a stale "game is running" because one fetch failed.
+        if (running) retry = setTimeout(() => app.libraryTick++, 3000);
+        return;
+      }
       games = v.games;
       offline = v.offline;
       tick().then(ensureFocus);
@@ -120,10 +131,14 @@
 
   onMount(() => {
     // While a game runs it gets the controller: input only counts when
-    // Ferric's window is the active one.
+    // Ferric's window is the active one. Without a game, focus doesn't matter:
+    // after one exits the compositor may not give it back.
     const stop = pollGamepads(handle, () => !running || document.hasFocus());
     tick().then(ensureFocus);
-    return stop;
+    return () => {
+      stop();
+      clearTimeout(retry);
+    };
   });
 
   const dl = $derived(app.download);

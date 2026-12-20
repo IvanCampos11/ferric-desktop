@@ -1,7 +1,17 @@
 // Run with `npm test` (Node's built-in test runner).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { heldActions, keyAction, Repeater, type Action, type PadState } from '../src/tv/input.ts';
+import {
+  chooseSource,
+  heldActions,
+  keyAction,
+  padSetChanged,
+  PadInput,
+  Repeater,
+  webviewPads,
+  type Action,
+  type PadState,
+} from '../src/tv/input.ts';
 
 function pad(pressed: number[] = [], axes: number[] = [0, 0, 0, 0]): PadState {
   const buttons = Array.from({ length: 17 }, (_, i) => pressed.includes(i));
@@ -79,4 +89,76 @@ test('maps keyboard keys', () => {
   assert.equal(keyAction('PageDown'), 'nextRow');
   assert.equal(keyAction('F1'), 'menu');
   assert.equal(keyAction('a'), null);
+});
+
+test('native pads win whenever the reader sees one', () => {
+  assert.equal(chooseSource(null), 'webview');
+  assert.equal(chooseSource({ ok: false, pads: [] }), 'webview');
+  assert.equal(chooseSource({ ok: true, pads: [] }), 'webview');
+  assert.equal(chooseSource({ ok: true, pads: [pad()] }), 'native');
+  // A reader that failed has no pads worth trusting.
+  assert.equal(chooseSource({ ok: false, pads: [pad()] }), 'webview');
+});
+
+test('webview pads without the standard mapping only steer with the stick', () => {
+  const buttons = Array.from({ length: 17 }, (_, i) => i === 9);
+  const odd = { mapping: '', buttons, axes: [0.9, 0, 0, 0] };
+  const std = { mapping: 'standard', buttons, axes: [0, 0, 0, 0] };
+  assert.deepEqual(heldActions(webviewPads([odd])), set('right'));
+  assert.deepEqual(heldActions(webviewPads([std])), set('menu'));
+  assert.deepEqual(heldActions(webviewPads([{ ...odd, axes: [0, 0, 1, 1, 1, 1] }])), set());
+});
+
+test('notices pads coming and going', () => {
+  const one = { ok: true, pads: [pad()] };
+  assert.equal(padSetChanged(null, one), true);
+  assert.equal(padSetChanged(one, { ok: true, pads: [pad([0])] }), false);
+  assert.equal(padSetChanged(one, { ok: true, pads: [pad(), pad()] }), true);
+  assert.equal(padSetChanged(one, { ok: true, pads: [] }), true);
+  assert.equal(padSetChanged(one, { ok: false, pads: [pad()] }), true);
+});
+
+test('readings drive the repeat with whatever clock they bring', () => {
+  const input = new PadInput();
+  const down = [pad([13])];
+  assert.deepEqual(input.feed(down, 1000, true), ['down']);
+  assert.deepEqual(input.feed(down, 1040, true), []);
+  assert.deepEqual(input.feed(down, 1399, true), []);
+  assert.deepEqual(input.feed(down, 1400, true), ['down']);
+  assert.deepEqual(input.feed(down, 1440, true), []);
+  assert.deepEqual(input.feed(down, 1510, true), ['down']);
+  assert.deepEqual(input.feed([pad()], 1600, true), []);
+});
+
+test('what was held while input was paused waits for a release', () => {
+  const input = new PadInput();
+  assert.deepEqual(input.feed([pad([0, 13])], 0, false), []);
+  assert.deepEqual(input.feed([pad([0, 13])], 50, false), []);
+  // Back in control with both still down: nothing fires, nothing repeats.
+  assert.deepEqual(input.feed([pad([0, 13])], 100, true), []);
+  assert.deepEqual(input.feed([pad([0, 13])], 2000, true), []);
+  assert.deepEqual(input.feed([pad([13])], 2100, true), []);
+  assert.deepEqual(input.feed([pad([13, 1])], 2200, true), ['back']);
+});
+
+test('the first press after input resumes still counts', () => {
+  const input = new PadInput();
+  input.feed([pad()], 0, false);
+  assert.deepEqual(input.feed([pad([15])], 100, true), ['right']);
+});
+
+test('a release during the pause is not remembered as held', () => {
+  const input = new PadInput();
+  input.feed([pad([13])], 0, false);
+  input.feed([pad()], 50, false);
+  assert.deepEqual(input.feed([pad([13])], 100, true), ['down']);
+});
+
+test('a changed pad set forgets what was held', () => {
+  const input = new PadInput();
+  assert.deepEqual(input.feed([pad([14])], 0, true), ['left']);
+  input.reset([pad([14]), pad()]);
+  assert.deepEqual(input.feed([pad([14]), pad()], 5000, true), []);
+  assert.deepEqual(input.feed([pad(), pad()], 5100, true), []);
+  assert.deepEqual(input.feed([pad([14]), pad()], 5200, true), ['left']);
 });
