@@ -240,20 +240,31 @@ pub fn prefix_user(prefix_root: &Path, proton: bool) -> String {
                 .collect()
         })
         .unwrap_or_default();
-    let linux_user = env::var("USER").unwrap_or_default();
-    for want in ["steamuser", linux_user.as_str()] {
-        if !want.is_empty() && existing.iter().any(|u| u == want) {
-            return want.to_string();
-        }
+    let linux_user = env::var("USER")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(|| env::var("LOGNAME").ok().filter(|u| !u.is_empty()))
+        .unwrap_or_default();
+    pick_prefix_user(&existing, &linux_user, proton)
+}
+
+/// The user folder the runner will use. A prefix can hold both `steamuser`
+/// and the Linux user (umu links one to the other; a prefix first run by
+/// Proton and then by Wine has two real folders): pick the one the runner
+/// writes to, or saves are read from a folder the game never touches.
+/// Proton always runs as `steamuser`; Wine as the Linux user.
+fn pick_prefix_user(existing: &[String], linux_user: &str, proton: bool) -> String {
+    if proton {
+        return "steamuser".into();
     }
-    if let Some(u) = existing.into_iter().find(|u| u != "Public") {
-        return u;
+    if !linux_user.is_empty() {
+        return linux_user.to_string();
     }
-    if proton || linux_user.is_empty() {
-        "steamuser".into()
-    } else {
-        linux_user
-    }
+    existing
+        .iter()
+        .find(|u| *u != "Public" && *u != "steamuser")
+        .cloned()
+        .unwrap_or_else(|| "steamuser".into())
 }
 
 pub struct Launch<'a> {
@@ -507,9 +518,35 @@ mod tests {
         assert_eq!(prefix_user(dir.path(), true), "steamuser");
         fs::create_dir_all(dir.path().join("pfx/drive_c/users/Public")).unwrap();
         fs::create_dir_all(dir.path().join("pfx/drive_c/users/alice")).unwrap();
-        assert_eq!(prefix_user(dir.path(), true), "alice");
+        assert_eq!(
+            prefix_user(dir.path(), true),
+            "steamuser",
+            "Proton creates and uses steamuser whatever else is there"
+        );
         fs::create_dir_all(dir.path().join("pfx/drive_c/users/steamuser")).unwrap();
-        assert_eq!(prefix_user(dir.path(), false), "steamuser");
+        assert_eq!(prefix_user(dir.path(), true), "steamuser");
+    }
+
+    #[test]
+    fn picks_the_user_folder_the_runner_writes_to() {
+        let users = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Proton and umu always run as steamuser, even when the Linux user's
+        // folder exists too (umu links it to steamuser).
+        let both = users(&["Public", "alice", "steamuser"]);
+        assert_eq!(pick_prefix_user(&both, "alice", true), "steamuser");
+        // Plain Wine runs as the Linux user, even in a prefix Proton made first.
+        assert_eq!(pick_prefix_user(&both, "alice", false), "alice");
+        // A prefix made by Wine, then run by Proton: Proton makes steamuser.
+        assert_eq!(
+            pick_prefix_user(&users(&["Public", "bob"]), "alice", true),
+            "steamuser"
+        );
+        // No prefix yet: what the runner will create.
+        assert_eq!(pick_prefix_user(&[], "alice", true), "steamuser");
+        assert_eq!(pick_prefix_user(&[], "alice", false), "alice");
+        // Unknown Linux user: whatever Wine made before.
+        assert_eq!(pick_prefix_user(&both, "", false), "alice");
+        assert_eq!(pick_prefix_user(&[], "", false), "steamuser");
     }
 
     /// Prints what this machine has: `cargo test detect_here -- --ignored --nocapture`
