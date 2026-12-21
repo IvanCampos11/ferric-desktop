@@ -356,32 +356,161 @@ impl ApiClient {
         Ok(check(rb.send().await?).await?.json().await?)
     }
 
+    // ---- Cloud saves in pieces (`save_chunks`) ----
+
+    /// Starts an upload of a `size`-byte zip that is then sent in pieces.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn save_upload_start(
+        &self,
+        game_id: &str,
+        platform: &str,
+        parent: Option<&str>,
+        force: bool,
+        size: u64,
+        sha256: &str,
+    ) -> Result<SaveUpload> {
+        let body = serde_json::json!({
+            "platform": platform,
+            "parent": parent,
+            "force": force,
+            "size": size,
+            "sha256": sha256,
+        });
+        let url = self.endpoint(&["games", game_id, "save-uploads"]);
+        Self::json(self.authed(self.http.post(url))?.json(&body)).await
+    }
+
+    pub async fn save_upload_status(&self, id: &str) -> Result<SaveUpload> {
+        Self::json(self.authed(self.http.get(self.endpoint(&["save-uploads", id])))?).await
+    }
+
+    /// Sends the piece of the zip that starts at `offset`.
+    pub async fn save_upload_put(
+        &self,
+        id: &str,
+        offset: u64,
+        piece: Vec<u8>,
+    ) -> Result<SaveUpload> {
+        let mut url = self.endpoint(&["save-uploads", id]);
+        url.query_pairs_mut()
+            .append_pair("offset", &offset.to_string());
+        let timeout = Duration::from_secs(120.max(piece.len() as u64 / (32 << 10)));
+        let rb = self
+            .authed(self.upload_http.put(url))?
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(piece)
+            .timeout(timeout);
+        Ok(check(rb.send().await?).await?.json().await?)
+    }
+
+    /// Turns a complete upload into a snapshot; answers like `upload_save`.
+    pub async fn save_upload_finish(&self, id: &str, force: bool) -> Result<SaveSnapshot> {
+        // The server hashes the zip and moves it to its storage, maybe a bucket.
+        let rb = self
+            .authed(
+                self.upload_http
+                    .post(self.endpoint(&["save-uploads", id, "finish"])),
+            )?
+            .json(&serde_json::json!({ "force": force }))
+            .timeout(Duration::from_secs(600));
+        Ok(check(rb.send().await?).await?.json().await?)
+    }
+
+    pub async fn save_upload_cancel(&self, id: &str) -> Result<()> {
+        Self::no_content(self.authed(self.http.delete(self.endpoint(&["save-uploads", id])))?).await
+    }
+
     /// Downloads a snapshot's zip and checks it against `X-Ferric-Save-Sha256`.
+    /// A download that breaks off resumes where it stopped (`Range`) on
+    /// servers that support it; others send the whole zip again.
     pub async fn download_save(&self, snapshot_id: &str, max_bytes: u64) -> Result<Vec<u8>> {
-        let resp = check(
-            self.authed(self.upload_http.get(self.endpoint(&["saves", snapshot_id])))?
-                .timeout(Duration::from_secs(600))
-                .send()
-                .await?,
-        )
-        .await?;
-        let expected = resp
-            .headers()
-            .get("X-Ferric-Save-Sha256")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_ascii_lowercase);
-        if resp.content_length().is_some_and(|n| n > max_bytes) {
-            return Err(Error::invalid(
-                "The cloud save is larger than the server allows.",
-            ));
+        let url = self.endpoint(&["saves", snapshot_id]);
+        let mut got = Vec::new();
+        let mut expected = None;
+        let mut failures = 0u32;
+        loop {
+            match self
+                .download_save_into(url.clone(), max_bytes, &mut got, &mut expected)
+                .await
+            {
+                Ok(()) => break,
+                Err(e) if e.is_retryable() && failures < SAVE_DOWNLOAD_RETRIES => {
+                    failures += 1;
+                    log::warn!(
+                        "cloud save {snapshot_id}: download stopped after {} bytes ({e}); resuming",
+                        got.len()
+                    );
+                    tokio::time::sleep(SAVE_RETRY_PAUSE * failures).await;
+                }
+                Err(e) => return Err(e),
+            }
         }
-        let bytes = resp.bytes().await?.to_vec();
-        if expected.is_some_and(|h| h != fsutil::sha256_hex(&bytes)) {
+        if expected.is_some_and(|h| h != fsutil::sha256_hex(&got)) {
             return Err(Error::Transient(
                 "the cloud save didn't match its hash".into(),
             ));
         }
-        Ok(bytes)
+        Ok(got)
+    }
+
+    /// One attempt: appends to `got` (asking for the rest when it already
+    /// holds the start) until the zip is complete or the connection fails.
+    async fn download_save_into(
+        &self,
+        url: Url,
+        max_bytes: u64,
+        got: &mut Vec<u8>,
+        expected: &mut Option<String>,
+    ) -> Result<()> {
+        let from = (!got.is_empty()).then_some(got.len() as u64);
+        let mut resp = match self.download(url, from).await {
+            Err(Error::Api { status: 416, .. }) => {
+                got.clear();
+                return Err(Error::Transient(
+                    "the cloud save changed while downloading".into(),
+                ));
+            }
+            other => other?,
+        };
+        let hash = resp
+            .headers()
+            .get("X-Ferric-Save-Sha256")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_ascii_lowercase);
+        if expected.is_some() && hash.is_some() && *expected != hash {
+            got.clear();
+        }
+        if hash.is_some() {
+            *expected = hash;
+        }
+        let content_range = resp
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok());
+        match range_reply(resp.status().as_u16(), content_range, got.len() as u64) {
+            RangeReply::Append => {}
+            RangeReply::Restart => got.clear(),
+            RangeReply::Mismatch => {
+                got.clear();
+                return Err(Error::Transient(
+                    "the server sent the wrong part of the cloud save".into(),
+                ));
+            }
+        }
+        let too_large = || Error::invalid("The cloud save is larger than the server allows.");
+        if resp
+            .content_length()
+            .is_some_and(|n| n.saturating_add(got.len() as u64) > max_bytes)
+        {
+            return Err(too_large());
+        }
+        while let Some(chunk) = resp.chunk().await? {
+            if (got.len() + chunk.len()) as u64 > max_bytes {
+                return Err(too_large());
+            }
+            got.extend_from_slice(&chunk);
+        }
+        Ok(())
     }
 
     pub async fn report_playtime(&self, report: &PlaytimeReport) -> Result<()> {
@@ -390,6 +519,39 @@ impl ApiClient {
                 .json(report),
         )
         .await
+    }
+}
+
+/// Attempts at a cloud save download that keep failing before giving up.
+const SAVE_DOWNLOAD_RETRIES: u32 = 4;
+#[cfg(not(test))]
+const SAVE_RETRY_PAUSE: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const SAVE_RETRY_PAUSE: Duration = Duration::from_millis(1);
+
+/// What a download answer means for the bytes already received.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RangeReply {
+    /// The rest, as asked: append it.
+    Append,
+    /// Everything from the start (the server ignored `Range`).
+    Restart,
+    /// A part that doesn't start where we are.
+    Mismatch,
+}
+
+pub(crate) fn range_reply(status: u16, content_range: Option<&str>, have: u64) -> RangeReply {
+    if status != 206 {
+        return RangeReply::Restart;
+    }
+    // `bytes <start>-<end>/<total>`
+    let start = content_range
+        .and_then(|v| v.trim().strip_prefix("bytes "))
+        .and_then(|v| v.split_once('-'))
+        .and_then(|(start, _)| start.trim().parse::<u64>().ok());
+    match start {
+        Some(start) if start == have => RangeReply::Append,
+        _ => RangeReply::Mismatch,
     }
 }
 
@@ -477,6 +639,92 @@ mod tests {
         assert_eq!(compat.status, CompatStatus::Ok);
         assert!(!compat.legacy);
         assert!(compat.has(cap::CLOUD_SAVES));
+    }
+
+    #[test]
+    fn ranged_answers_append_or_restart() {
+        assert_eq!(range_reply(200, None, 0), RangeReply::Restart);
+        // The server ignored the range: start again from scratch.
+        assert_eq!(range_reply(200, None, 500), RangeReply::Restart);
+        assert_eq!(
+            range_reply(206, Some("bytes 500-999/1000"), 500),
+            RangeReply::Append
+        );
+        assert_eq!(
+            range_reply(206, Some("bytes 400-999/1000"), 500),
+            RangeReply::Mismatch
+        );
+        assert_eq!(range_reply(206, None, 500), RangeReply::Mismatch);
+    }
+
+    #[tokio::test]
+    async fn save_downloads_resume_where_they_stopped() {
+        use wiremock::{
+            matchers::{header, method, path},
+            Mock, MockServer, ResponseTemplate,
+        };
+        let zip: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        let sha = fsutil::sha256_hex(&zip);
+        let client = |server: &MockServer| {
+            ApiClient::new(
+                &normalize_server_url(&server.uri()).unwrap(),
+                Some("token".into()),
+            )
+            .unwrap()
+        };
+
+        // A server with Range: only the rest is fetched.
+        let ranged = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/client/saves/save_1"))
+            .and(header("range", "bytes=600-"))
+            .respond_with(
+                ResponseTemplate::new(206)
+                    .insert_header("X-Ferric-Save-Sha256", sha.as_str())
+                    .insert_header("Content-Range", "bytes 600-999/1000")
+                    .set_body_bytes(zip[600..].to_vec()),
+            )
+            .expect(1)
+            .mount(&ranged)
+            .await;
+        let api = client(&ranged);
+        let mut got = zip[..600].to_vec();
+        let mut expected = Some(sha.clone());
+        api.download_save_into(
+            api.endpoint(&["saves", "save_1"]),
+            1 << 20,
+            &mut got,
+            &mut expected,
+        )
+        .await
+        .unwrap();
+        assert_eq!(got, zip);
+
+        // An older server ignores Range and sends everything again.
+        let plain = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/client/saves/save_1"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("X-Ferric-Save-Sha256", sha.as_str())
+                    .set_body_bytes(zip.clone()),
+            )
+            .mount(&plain)
+            .await;
+        let api = client(&plain);
+        let mut got = zip[..600].to_vec();
+        let mut expected = Some(sha.clone());
+        api.download_save_into(
+            api.endpoint(&["saves", "save_1"]),
+            1 << 20,
+            &mut got,
+            &mut expected,
+        )
+        .await
+        .unwrap();
+        assert_eq!(got, zip);
+        assert_eq!(api.download_save("save_1", 1 << 20).await.unwrap(), zip);
+        assert!(api.download_save("save_1", 100).await.is_err());
     }
 
     #[test]

@@ -34,6 +34,7 @@
 //! replaces them (see `backups`).
 
 mod backups;
+mod chunked;
 mod decide;
 
 use std::{
@@ -83,6 +84,8 @@ pub struct CloudSaves {
     known: AtomicBool,
     /// `server.max_save_snapshot_bytes` from `/me` (0 = unknown).
     max_bytes: AtomicU64,
+    /// The server takes snapshots in pieces (`save_chunks`).
+    pieces: AtomicBool,
 }
 
 /// `<data>/cloud_saves.json`
@@ -107,6 +110,7 @@ impl CloudSaves {
             enabled: AtomicBool::new(db.enabled),
             known: AtomicBool::new(known),
             max_bytes: Default::default(),
+            pieces: Default::default(),
         }
     }
 
@@ -114,9 +118,16 @@ impl CloudSaves {
         self.enabled.load(Ordering::Relaxed)
     }
 
-    /// Records `server.cloud_saves` and `max_save_snapshot_bytes` from `/me`.
-    pub fn set_server(&self, state: &AppState, enabled: bool, max_bytes: u64) {
+    /// Whether the server takes snapshots in pieces, as far as known.
+    pub fn pieces(&self) -> bool {
+        self.pieces.load(Ordering::Relaxed)
+    }
+
+    /// Records `server.cloud_saves`, `max_save_snapshot_bytes` and whether
+    /// snapshots can go in pieces, from `/me` and `/info`.
+    pub fn set_server(&self, state: &AppState, enabled: bool, max_bytes: u64, pieces: bool) {
         self.max_bytes.store(max_bytes, Ordering::Relaxed);
+        self.pieces.store(pieces, Ordering::Relaxed);
         let was_known = self.known.swap(true, Ordering::Relaxed);
         if self.enabled.swap(enabled, Ordering::Relaxed) != enabled || !was_known {
             log::info!(
@@ -171,6 +182,7 @@ async fn refresh_server(state: &AppState, api: &ApiClient) -> Result<()> {
         state,
         compat.has(crate::api::cap::CLOUD_SAVES),
         server.max_save_snapshot_bytes,
+        compat.has(crate::api::cap::SAVE_CHUNKS),
     );
     Ok(())
 }
@@ -945,6 +957,22 @@ fn restore(zip_bytes: &[u8], platform: &str, locs: &[Location]) -> Result<usize>
     commit_restore(prepare_restore(&archive, platform, locs)?, locs)
 }
 
+/// The zip of an upload in pieces that isn't finished, kept so it can
+/// resume with exactly the same bytes.
+fn pending_zip_path(state: &AppState, game_id: &str) -> PathBuf {
+    state.paths.data.join("save-uploads").join(format!(
+        "{}.zip",
+        &fsutil::sha256_hex(game_id.as_bytes())[..32]
+    ))
+}
+
+/// Deletes the kept zip once the record no longer needs it.
+fn tidy_pending_zip(state: &AppState, game_id: &str) {
+    if load_sync(state, game_id).pieces.is_none() {
+        let _ = fsutil::remove_file_if_exists(&pending_zip_path(state, game_id));
+    }
+}
+
 fn backups_dir(state: &AppState, game_id: &str) -> PathBuf {
     state
         .paths
@@ -1052,18 +1080,53 @@ async fn upload(
     force: bool,
     why: &str,
 ) -> Result<Upload> {
+    let result = upload_inner(state, api, game_id, platform, locs, parent, force, why).await;
+    tidy_pending_zip(state, game_id);
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upload_inner(
+    state: &AppState,
+    api: &ApiClient,
+    game_id: &str,
+    platform: &str,
+    locs: Vec<Location>,
+    parent: Option<String>,
+    force: bool,
+    why: &str,
+) -> Result<Upload> {
     let (id, plat) = (game_id.to_string(), platform.to_string());
     let synced_bases = bases(&locs);
-    let (scan, zip) = blocking(move || {
+    let pending = load_sync(state, game_id).pieces;
+    let kept_zip = pending_zip_path(state, game_id);
+    let (wanted_parent, kept) = (parent.clone(), pending.clone());
+    let (scan, zip, resumed) = blocking(move || {
         let scan = scan(&locs)?;
+        // An upload in pieces that broke off goes on with the same zip, if
+        // the save files are still the ones in it.
+        if let Some(p) =
+            kept.filter(|p| p.matches(&scan.fingerprint, wanted_parent.as_deref(), force))
+        {
+            match fs::read(&kept_zip) {
+                Ok(zip) if zip.len() as u64 == p.size && fsutil::sha256_hex(&zip) == p.sha256 => {
+                    return Ok((scan, zip, true));
+                }
+                _ => log::info!(
+                    "cloud saves for {id}: the zip of upload {} is gone; zipping again",
+                    p.id
+                ),
+            }
+        }
         let zip = build_zip(&id, &plat, &locs, &scan)?;
-        Ok((scan, zip))
+        Ok((scan, zip, false))
     })
     .await?;
     log::info!(
-        "cloud saves for {game_id}: uploading ({why}): {}, {} bytes zipped, parent {}, force {force}",
+        "cloud saves for {game_id}: uploading ({why}): {}, {} bytes zipped{}, parent {}, force {force}",
         scan.describe(),
         zip.len(),
+        if resumed { " (resuming)" } else { "" },
         parent.as_deref().unwrap_or("none"),
     );
     let max = state.cloud.max_bytes.load(Ordering::Relaxed);
@@ -1074,34 +1137,94 @@ async fn upload(
             max >> 20
         )));
     }
-    let mut attempt = 0u32;
-    let snapshot = loop {
-        attempt += 1;
-        match api
-            .upload_save(game_id, platform, parent.as_deref(), force, zip.clone())
-            .await
-        {
-            Ok(s) => break s,
-            Err(e) if e.is_api("conflict") => {
+    let size = zip.len() as u64;
+    // A large zip on a server not heard from yet: learn whether it takes
+    // pieces before choosing.
+    if size > chunked::PIECES_ABOVE && !state.cloud.pieces() {
+        if let Err(e) = refresh_server(state, api).await {
+            log::info!("cloud saves for {game_id}: couldn't recheck the server's features: {e}");
+        }
+    }
+    let mut snapshot = None;
+    if chunked::mode(state.cloud.pieces(), size) == chunked::Mode::Pieces {
+        let sha = fsutil::sha256_hex(&zip);
+        if !resumed {
+            let path = pending_zip_path(state, game_id);
+            let bytes = zip.clone();
+            blocking(move || {
+                if let Some(dir) = path.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                let tmp = path.with_extension("zip.tmp");
+                fs::write(&tmp, &bytes)?;
+                fs::rename(&tmp, &path)?;
+                Ok(())
+            })
+            .await?;
+        }
+        let started_at = now();
+        let job = chunked::Job {
+            game_id,
+            platform,
+            parent: parent.as_deref(),
+            force,
+            zip: &zip,
+            sha256: &sha,
+            fingerprint: &scan.fingerprint,
+            started_at: &started_at,
+        };
+        let sent = chunked::send(api, &job, pending, |p| {
+            store_sync(state, game_id, |s| s.pieces = p.cloned());
+        })
+        .await?;
+        match sent {
+            chunked::Sent::Done(s) => snapshot = Some(s),
+            chunked::Sent::Conflict => {
                 log::info!(
                     "cloud saves for {game_id}: the server refused the upload, the cloud version moved on from {}",
                     parent.as_deref().unwrap_or("nothing")
                 );
                 return Ok(Upload::Conflict);
             }
-            Err(Error::Api { status: 413, .. }) => {
-                return Err(Error::invalid(format!(
-                    "The server, or a proxy in front of it, refused the {} MB upload as too large. Ask the server admin to raise the upload size limit.",
-                    (zip.len() >> 20).max(1)
-                )))
+            chunked::Sent::Unsupported => {
+                log::info!("cloud saves for {game_id}: the server doesn't take uploads in pieces; sending it in one request");
+                store_sync(state, game_id, |s| s.pieces = None);
             }
-            // A 400 can be a corrupted upload (hash mismatch): try once more.
-            Err(Error::Api { status: 400, .. }) if attempt < 2 => continue,
-            Err(e) if e.is_retryable() && attempt < 3 => {
-                log::warn!("cloud saves for {game_id}: upload attempt {attempt} failed: {e}; retrying");
-                tokio::time::sleep(Duration::from_secs(5 * u64::from(attempt))).await;
+        }
+    }
+    let snapshot = match snapshot {
+        Some(s) => s,
+        None => {
+            let mut attempt = 0u32;
+            loop {
+                attempt += 1;
+                match api
+                    .upload_save(game_id, platform, parent.as_deref(), force, zip.clone())
+                    .await
+                {
+                    Ok(s) => break s,
+                    Err(e) if e.is_api("conflict") => {
+                        log::info!(
+                            "cloud saves for {game_id}: the server refused the upload, the cloud version moved on from {}",
+                            parent.as_deref().unwrap_or("nothing")
+                        );
+                        return Ok(Upload::Conflict);
+                    }
+                    Err(Error::Api { status: 413, .. }) => {
+                        return Err(Error::invalid(chunked::too_large(
+                            size,
+                            state.cloud.pieces(),
+                        )))
+                    }
+                    // A 400 can be a corrupted upload (hash mismatch): try once more.
+                    Err(Error::Api { status: 400, .. }) if attempt < 2 => continue,
+                    Err(e) if e.is_retryable() && attempt < 3 => {
+                        log::warn!("cloud saves for {game_id}: upload attempt {attempt} failed: {e}; retrying");
+                        tokio::time::sleep(Duration::from_secs(5 * u64::from(attempt))).await;
+                    }
+                    Err(e) => return Err(e),
+                }
             }
-            Err(e) => return Err(e),
         }
     };
     log::info!(
@@ -1135,6 +1258,7 @@ fn mark_synced(s: &mut GameSync, id: String, fingerprint: String, bases: Vec<Str
     s.failed_uploads = 0;
     s.played_unchanged_secs = 0;
     s.missing_after_play = false;
+    s.pieces = None;
 }
 
 fn record_failure(state: &AppState, game_id: &str, e: &Error) {
@@ -1224,7 +1348,7 @@ async fn restore_zip(
     let db = state.paths.cloud_saves();
     let backups = backups_dir(state, game_id);
     let (id, plat) = (game_id.to_string(), platform.to_string());
-    blocking(move || {
+    let outcome = blocking(move || {
         let archive = read_archive(&zip)?;
         let before = scan(&locs)?;
         let incoming = archive.save_files();
@@ -1262,7 +1386,10 @@ async fn restore_zip(
         });
         Ok(RestoreOutcome::Done { files })
     })
-    .await
+    .await;
+    // A restored snapshot replaces an upload of older local saves.
+    tidy_pending_zip(state, game_id);
+    outcome
 }
 
 /// Brings local saves and the cloud version in line before a launch.

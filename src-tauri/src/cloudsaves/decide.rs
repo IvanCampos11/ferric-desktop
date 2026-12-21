@@ -49,6 +49,8 @@ pub struct GameSync {
     pub played_unchanged_secs: u64,
     /// No save files existed after the last play session.
     pub missing_after_play: bool,
+    /// An upload in pieces that isn't finished yet, to resume.
+    pub pieces: Option<super::chunked::PendingPieces>,
 }
 
 /// The local save files, as far as decisions go.

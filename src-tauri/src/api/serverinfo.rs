@@ -26,6 +26,9 @@ pub mod cap {
     pub const PLAYTIME: &str = "playtime";
     pub const UPLOADS: &str = "uploads";
     pub const CLOUD_SAVES: &str = "cloud_saves";
+    /// Cloud save snapshots uploaded in resumable pieces, and `Range` on
+    /// snapshot downloads.
+    pub const SAVE_CHUNKS: &str = "save_chunks";
 }
 
 /// What servers without `/info` offer (cloud saves come from `/me`).
