@@ -87,6 +87,7 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
                 &state,
                 compat.has(cap::CLOUD_SAVES),
                 server.max_save_snapshot_bytes,
+                compat.has(cap::SAVE_CHUNKS),
             );
             tauri::async_runtime::spawn(async move {
                 use tauri::Manager;

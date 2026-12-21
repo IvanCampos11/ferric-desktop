@@ -333,6 +333,20 @@ pub struct SavesInfo {
     pub keep: u32,
 }
 
+/// A cloud save upload sent in pieces (`save_chunks`): where it stands.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SaveUpload {
+    pub id: String,
+    pub size: u64,
+    pub sha256: String,
+    /// Bytes the server has; the next piece starts here.
+    pub received: u64,
+    /// Largest piece the server takes (0 = not stated).
+    pub chunk_size: u64,
+    pub expires_at: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct ApiErrorBody {
     pub error: String,
