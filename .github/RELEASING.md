@@ -45,7 +45,10 @@ Anything in a PR's **Upgrade notes** section is collected under
 A GitHub release with generated notes, `SHA256SUMS` and:
 
 - **Linux** (built on Ubuntu 22.04 for wide glibc compatibility): `.deb`,
-  `.rpm` and `.AppImage`.
+  `.rpm` and `.AppImage`. All three are signed, and `latest.json` lists each
+  under its own key (`linux-x86_64-deb`, `-rpm`, `-appimage`) so an install
+  only updates to its own kind of file. `.github/scripts/updater_manifest.py`
+  writes it (tested in CI).
 - **Windows:** an NSIS installer (`*-setup.exe`). MSI is skipped because WiX
   rejects pre-release versions like `-rc.1`.
 - **Arch / CachyOS:** not built by CI; use `packaging/arch/PKGBUILD`

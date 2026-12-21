@@ -139,10 +139,25 @@ you tick *Get pre-releases* under Settings → Updates; that channel always
 offers the newest build, stable or test.
 
 - **Windows** and the **AppImage** update themselves.
-- **.deb / .rpm / Arch** installs belong to your package manager: the bar tells
-  you to update with it instead (on Arch, install from the AUR below and
-  `paru -Syu` / `yay` picks up new versions).
+- **.deb** and **.rpm** installs update themselves too. The package is
+  downloaded and signature-checked like the others, then installed with
+  `dpkg -i` / `rpm -U` through `pkexec`, so the system asks for your
+  password once. That needs polkit (`pkexec`); without it, or if you close
+  the prompt, the bar offers the download page. There is no apt/dnf
+  repository, so `apt upgrade` won't offer new versions: Ferric does.
+- **Arch** installs (the AUR package, or a build from source), **Flatpak** and
+  **Snap** can't replace themselves: the bar says so and links to the download
+  page (on Arch, `paru -Syu` / `yay` picks up new versions from the AUR below).
 - Versions before 0.3.0 can't update themselves: install 0.3.0 once by hand.
+  A .deb/.rpm installed before package updates existed also needs one manual
+  install of the first release that has them.
+
+**Settings → Updates → Install updates automatically** (on by default)
+downloads new versions in the background. The AppImage and Windows installs
+then install and restart on their own once no game is running, nothing is
+downloading or uploading and you aren't using the window (or when you quit).
+For a .deb/.rpm Ferric never opens a password prompt out of the blue: it tells
+you the update is ready and installs when you choose **Restart to update**.
 
 Release builds are signed with the key in the `TAURI_SIGNING_PRIVATE_KEY` /
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; the release workflow

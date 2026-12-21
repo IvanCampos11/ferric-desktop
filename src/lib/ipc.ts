@@ -27,6 +27,7 @@ import type {
   UploadTargets,
   UploadView,
   UpdateInfo,
+  UpdateNote,
   UpdateProgress,
   ImportCandidate,
   ImportPreview,
@@ -127,6 +128,7 @@ export interface NativePads {
 interface EventMap {
   'update:available': UpdateInfo;
   'update:progress': UpdateProgress;
+  'update:note': UpdateNote;
   'pair:finished': PairFinished;
   'downloads:progress': ActiveDownload;
   'downloads:finished': DownloadFinished;

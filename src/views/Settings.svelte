@@ -312,7 +312,13 @@
       <div class="field">
         <div>
           <div>Ferric {app.info?.version}</div>
-          <p class="muted small">Ferric checks for new versions on start and every few hours, and asks before installing.</p>
+          <p class="muted small">Ferric checks for new versions on start and every few hours.</p>
+          <label class="check small">
+            <input type="checkbox" checked={settings.auto_update} onchange={(e) => save({ auto_update: e.currentTarget.checked })} />
+            Install updates automatically. They download in the background and install when no game is running and
+            nothing is downloading or uploading (or when you quit). On Linux packages (.deb/.rpm) installing needs your
+            password, so Ferric only tells you when the update is ready.
+          </label>
           <label class="check small">
             <input type="checkbox" checked={settings.app_prereleases} onchange={(e) => save({ app_prereleases: e.currentTarget.checked })} />
             Get pre-releases (test builds). Newer features sooner, but less tested.

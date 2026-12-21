@@ -39,6 +39,7 @@
       on('tv:enter', () => app.session?.signed_in && enterTv()),
       on('update:available', (u) => (app.update = u)),
       on('update:progress', (p) => (app.updateProgress = p)),
+      on('update:note', (n) => toast(n.text, n.error)),
       on('uploads:progress', (p) => (app.uploads[p.id] = p)),
       on('uploads:changed', () => {
         delete app.uploads.preparing;
@@ -75,12 +76,27 @@
     ],
   );
 
+  // Set when installing failed (password prompt closed, package manager refused):
+  // the bar then also offers the download page.
+  let installFailed = $state(false);
+
   async function installUpdate() {
+    installFailed = false;
     app.updateProgress = { done: 0, total: null };
     const ok = await attempt(ipc.updateInstall);
     // On success the app restarts; we only get here if it failed.
-    if (ok === undefined) app.updateProgress = null;
+    if (ok === undefined) {
+      app.updateProgress = null;
+      installFailed = true;
+    }
   }
+
+  // A .deb/.rpm update shows the system password prompt once it's downloaded.
+  const waitingForPassword = $derived(
+    !!app.update?.needs_password &&
+      !!app.updateProgress &&
+      (app.update.ready || (!!app.updateProgress.total && app.updateProgress.done >= app.updateProgress.total)),
+  );
 
   const showUpdate = $derived(
     !!app.update?.available && app.update.version !== app.updateDismissed,
@@ -148,21 +164,34 @@
     {/if}
     {#if showUpdate && app.update}
       <div class="updatebar" role="status">
-        {#if app.updateProgress}
+        {#if waitingForPassword}
+          <span>Installing Ferric {app.update.version}…</span>
+          <span class="muted">Enter your password in the system prompt. Ferric restarts when it's done.</span>
+        {:else if app.updateProgress}
           <span>Updating to Ferric {app.update.version}…</span>
           <span class="dl-track"><span style="width: {app.updateProgress.total ? Math.floor(percent(app.updateProgress.done, app.updateProgress.total)) : 5}%"></span></span>
           <span class="muted">Ferric restarts when it's done.</span>
         {:else}
           {#if app.update.can_install}
-            <span><strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.</span>
-            <button class="play small" onclick={installUpdate}>Update and restart</button>
+            <span>
+              <strong>Ferric {app.update.version}</strong>
+              {app.update.ready ? 'is ready to install' : 'is available'}. You have {app.update.current}.
+              {#if app.update.needs_password}
+                <span class="muted">Installing asks for your password in a system prompt.</span>
+              {/if}
+            </span>
+            <button class="play small" onclick={installUpdate}>{app.update.ready ? 'Restart to update' : 'Update and restart'}</button>
+            {#if installFailed}
+              <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>Download instead</button>
+            {/if}
+            <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>What's new</button>
           {:else}
             <span>
               <strong>Ferric {app.update.version}</strong> is available. You have {app.update.current}.
-              <span class="muted">Update it with your package manager (for example <code>paru -Syu</code> or <code>sudo apt upgrade</code>).</span>
+              {#if app.update.blocked}<span class="muted">{app.update.blocked}</span>{/if}
             </span>
+            <button class="play small" onclick={() => attempt(ipc.updateOpenPage)}>Download</button>
           {/if}
-          <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>What's new</button>
           <button class="link small" onclick={() => (app.updateDismissed = app.update?.version ?? null)}>Later</button>
         {/if}
       </div>

@@ -288,6 +288,7 @@ pub async fn quit(app: &AppHandle) {
         .downloads
         .stop_and_wait(QUIT_GRACE)
         .await;
+    crate::updates::install_on_quit(app).await;
     app.exit(0);
 }
 

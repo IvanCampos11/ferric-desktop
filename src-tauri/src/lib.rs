@@ -29,6 +29,7 @@ mod state;
 mod tray;
 mod tv;
 mod updates;
+mod updates_policy;
 mod uploads;
 
 use tauri::Manager;
