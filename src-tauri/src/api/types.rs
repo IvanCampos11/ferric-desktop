@@ -249,6 +249,9 @@ pub struct Me {
 #[serde(default)]
 pub struct ServerInfo {
     pub version: Option<String>,
+    /// Sent by servers from 0.2.0 on, like `GET /info`.
+    pub api_version: Option<u32>,
+    pub capabilities: Option<Vec<String>>,
     pub cloud_saves: bool,
     /// Largest cloud save zip the server accepts (0 = not stated).
     pub max_save_snapshot_bytes: u64,

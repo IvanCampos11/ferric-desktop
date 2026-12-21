@@ -138,6 +138,14 @@
         {#if userName}<span class="avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span><span class="name">{userName}</span>{/if}
       </div>
     </header>
+    {#if app.session.compat && app.session.compat.status !== 'ok'}
+      <div class="compatbar" role="alert">
+        <span>{app.session.compat.message}</span>
+        {#if app.session.compat.status === 'update_app' && !app.update}
+          <button class="small" onclick={() => attempt(ipc.updateOpenPage)}>Get the latest version</button>
+        {/if}
+      </div>
+    {/if}
     {#if showUpdate && app.update}
       <div class="updatebar" role="status">
         {#if app.updateProgress}
@@ -298,6 +306,18 @@
     background: linear-gradient(90deg, #1f3a2a, var(--surface));
     border-bottom: 1px solid var(--border);
     font-size: 13px;
+  }
+  .compatbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 20px;
+    background: linear-gradient(90deg, #4a1f24, var(--surface));
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .compatbar > span:first-child {
+    margin-right: auto;
   }
   .updatebar > span:first-child {
     margin-right: auto;
