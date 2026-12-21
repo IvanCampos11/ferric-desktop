@@ -120,7 +120,8 @@ fn restores_into_missing_folders_and_files() {
         { "platform": "linux", "path": "{game}/profile.dat" },
     ]));
     let locs = locations(&g, &ctx(&from));
-    let zip = build_zip("g", "linux", &locs, &scan(&locs).unwrap()).unwrap();
+    let first = scan(&locs).unwrap();
+    let zip = build_zip("g", "linux", &locs, &first).unwrap();
 
     // Another device where neither exists yet.
     let to = dir.path().join("b/game");
@@ -128,6 +129,12 @@ fn restores_into_missing_folders_and_files() {
     restore(&zip, "linux", &locs).unwrap();
     assert_eq!(fs::read(to.join("Config/opts.ini")).unwrap(), b"opts");
     assert_eq!(fs::read(to.join("profile.dat")).unwrap(), b"profile");
+    // Read back the same, whether the single file is known to be one yet.
+    assert_eq!(scan(&locs).unwrap().fingerprint, first.fingerprint);
+    let again = locations(&g, &ctx(&to));
+    assert_eq!(scan(&again).unwrap().fingerprint, first.fingerprint);
+    // And restoring again over it works.
+    restore(&zip, "linux", &again).unwrap();
 }
 
 #[test]

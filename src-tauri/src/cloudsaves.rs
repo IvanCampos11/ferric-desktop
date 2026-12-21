@@ -443,6 +443,20 @@ fn walk(locs: &[Location]) -> Result<Walked> {
             }
             continue;
         }
+        // A plain path that is a file (a single-file location first seen
+        // before it existed): the same as `Rule::File`.
+        if let Rule::All { name } = &loc.rule {
+            if let Ok(meta) = fs::symlink_metadata(&loc.base) {
+                if meta.is_file() {
+                    add(&mut w, name.clone(), loc.base.clone(), &meta);
+                    let tmp = tmp_path(&loc.base);
+                    if tmp.is_file() {
+                        w.stray.push(tmp);
+                    }
+                    continue;
+                }
+            }
+        }
         let mut stack = vec![(loc.base.clone(), String::new())];
         while let Some((dir, rel_dir)) = stack.pop() {
             let entries = match fs::read_dir(&dir) {
