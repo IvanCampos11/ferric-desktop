@@ -249,8 +249,10 @@ export type CloudSaveState =
   | 'synced'
   | 'local_changes'
   | 'cloud_newer'
+  | 'first_sync'
   | 'conflict'
   | 'missing'
+  | 'interrupted'
   | 'empty'
   | 'error';
 
@@ -261,23 +263,60 @@ export interface CloudSaveStatus {
   snapshots: SaveSnapshot[];
   synced_at: string | null;
   message: string | null;
+  /** The last upload failed and is still to do. */
+  upload_error?: string | null;
+  upload_error_at?: string | null;
+  /** Something looks off with where the saves are read from. */
+  warning?: string | null;
+  local_files?: number | null;
+  local_bytes?: number | null;
+  local_modified_at?: string | null;
+  /** Local backups kept for this game. */
+  backups?: number;
 }
 
+/**
+ * Why the player is asked: `first_sync` (this computer has saves it never
+ * synced, and the cloud has some too), `both_changed`, or `local_missing`.
+ */
+export type SaveConflictKind = 'first_sync' | 'both_changed' | 'local_missing';
+
 export interface SaveConflict {
+  kind?: SaveConflictKind;
   local_modified_at: string | null;
   local_device: string;
+  local_files?: number;
+  local_bytes?: number;
   cloud: SaveSnapshot;
+  /** From the cloud version's contents, when they could be read. */
+  cloud_files?: number | null;
+  cloud_bytes?: number | null;
+  cloud_modified_at?: string | null;
   /** The cloud version is from another platform's build and can't be restored. */
   platform_mismatch: boolean;
   /** Every local save file is gone. */
   local_missing: boolean;
   /** The cloud version has no save files (deleted on another device). */
   cloud_empty: boolean;
+  /** The side to suggest; `cloud` keeps both (this computer's saves are backed up first). */
+  suggested?: 'cloud' | 'local' | null;
 }
 
 export interface Launched {
   conflict: SaveConflict | null;
   notice: string | null;
+  /** Syncing failed in a way that makes playing now risky; nothing started. */
+  sync_failed?: string | null;
+}
+
+/** A local backup of a game's saves, taken before something replaced them. */
+export interface LocalBackup {
+  name: string;
+  created_at: string | null;
+  /** Why it was taken: `before-cloud`, `before-backup-restore`... */
+  reason: string;
+  size: number;
+  files: number | null;
 }
 
 export interface CompatTool {

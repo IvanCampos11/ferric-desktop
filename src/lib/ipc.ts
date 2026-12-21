@@ -14,6 +14,7 @@ import type {
   LanStatus,
   GameDetail,
   Launched,
+  LocalBackup,
   LibraryView,
   PairFinished,
   PairInfo,
@@ -77,6 +78,10 @@ export const ipc = {
     invoke<void>('saves_restore', { gameId, snapshotId }),
   resolveSaves: (gameId: string, keep: 'cloud' | 'local') =>
     invoke<void>('saves_resolve', { gameId, keep }),
+  saveBackups: (gameId: string) => invoke<LocalBackup[]>('saves_backups', { gameId }),
+  restoreLocalBackup: (gameId: string, name: string) =>
+    invoke<void>('saves_restore_backup', { gameId, name }),
+  openSaveBackups: (gameId: string) => invoke<void>('open_save_backups', { gameId }),
   stop: (gameId: string) => invoke<boolean>('stop_game', { gameId }),
   openInstallDir: (gameId: string) => invoke<void>('open_install_dir', { gameId }),
   openSaveLocation: (gameId: string, index: number) =>
