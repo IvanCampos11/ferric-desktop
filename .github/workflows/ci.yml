@@ -32,6 +32,13 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s .github/scripts -v
+
   fmt:
     name: Format
     runs-on: ubuntu-latest

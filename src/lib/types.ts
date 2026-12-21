@@ -72,8 +72,21 @@ export interface UpdateInfo {
   version: string | null;
   notes: string | null;
   date: string | null;
-  /** False for .deb/.rpm installs: send people to the download page instead. */
+  /** False when this copy can't replace itself: send people to the download page instead. */
   can_install: boolean;
+  /** How this copy updates: in place, through a .deb/.rpm (password prompt), or not at all. */
+  kind: 'in_place' | 'deb' | 'rpm' | 'unsupported';
+  /** Installing shows the system password prompt (.deb / .rpm). */
+  needs_password: boolean;
+  /** Already downloaded in the background; installing is quick. */
+  ready: boolean;
+  /** Why can_install is false. */
+  blocked: string | null;
+}
+
+export interface UpdateNote {
+  text: string;
+  error: boolean;
 }
 
 export interface UpdateProgress {
@@ -335,6 +348,8 @@ export interface Settings {
   device_name: string;
   compat_tool: string | null;
   app_prereleases: boolean;
+  /** Download updates in the background and install them when nothing is running. */
+  auto_update: boolean;
   /** Desktop notifications while Ferric is in the background. */
   notifications: boolean;
   /** Download from other PCs on the network that have the version. */
@@ -368,6 +383,7 @@ export type SettingsPatch = Partial<
     | 'max_parallel_downloads'
     | 'device_name'
     | 'app_prereleases'
+    | 'auto_update'
     | 'notifications'
     | 'lan_download'
     | 'lan_share'

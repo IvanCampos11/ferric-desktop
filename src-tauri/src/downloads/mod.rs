@@ -267,6 +267,12 @@ impl Downloads {
         self.inner.lock().state_of(game_id)
     }
 
+    /// A job is running or waiting to run (not just held by "Pause all").
+    pub fn is_busy(&self) -> bool {
+        let inner = self.inner.lock();
+        inner.active.is_some() || (!inner.paused && !inner.queue.is_empty())
+    }
+
     pub fn snapshot(&self) -> DownloadsView {
         let inner = self.inner.lock();
         DownloadsView {

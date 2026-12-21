@@ -51,6 +51,11 @@ impl Running {
         self.0.lock().contains_key(game_id)
     }
 
+    /// Whether any game is running.
+    pub fn any(&self) -> bool {
+        !self.0.lock().is_empty()
+    }
+
     pub fn stop(&self, game_id: &str) -> bool {
         self.0
             .lock()

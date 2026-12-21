@@ -23,6 +23,9 @@ pub struct Settings {
     pub emulators: std::collections::BTreeMap<String, String>,
     /// Offer Ferric pre-releases (test builds) as updates, not only stable ones.
     pub app_prereleases: bool,
+    /// Download Ferric updates in the background and install them when
+    /// nothing is running (packages still wait for the user's go-ahead).
+    pub auto_update: bool,
     /// Desktop notifications for background events (see `notify`).
     pub notifications: bool,
     /// Download from other PCs on the network that have the version (`lan`).
@@ -54,6 +57,7 @@ impl Default for Settings {
             device_name: default_device_name(),
             compat_tool: None,
             app_prereleases: false,
+            auto_update: true,
             notifications: true,
             lan_download: true,
             lan_share: true,
@@ -78,6 +82,7 @@ pub struct SettingsPatch {
     /// A tool id, or `""` for automatic.
     pub compat_tool: Option<String>,
     pub app_prereleases: Option<bool>,
+    pub auto_update: Option<bool>,
     pub notifications: Option<bool>,
     pub lan_download: Option<bool>,
     pub lan_share: Option<bool>,
@@ -113,6 +118,9 @@ impl Settings {
         }
         if let Some(p) = patch.app_prereleases {
             self.app_prereleases = p;
+        }
+        if let Some(v) = patch.auto_update {
+            self.auto_update = v;
         }
         if let Some(n) = patch.notifications {
             self.notifications = n;

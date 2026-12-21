@@ -107,6 +107,11 @@ pub struct UploadDone {
 }
 
 impl Uploads {
+    /// An upload is preparing or sending.
+    pub fn is_busy(&self) -> bool {
+        !self.0.lock().is_empty()
+    }
+
     pub(super) fn progress(&self, id: &str) -> Option<UploadProgress> {
         let a = self.0.lock().get(id)?.clone();
         Some(a.progress())
