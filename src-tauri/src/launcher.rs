@@ -209,6 +209,9 @@ pub struct Launched {
     pub conflict: Option<cloudsaves::Conflict>,
     /// Something worth telling the player (saves restored, sync skipped...).
     pub notice: Option<String>,
+    /// Syncing saves failed in a way that makes playing now risky: nothing
+    /// was started. The player can retry, or launch without syncing.
+    pub sync_failed: Option<String>,
 }
 
 /// Syncs cloud saves (when `sync`), then starts the game.
@@ -222,6 +225,14 @@ pub async fn launch(app: &AppHandle, game_id: &str, sync: bool) -> Result<Launch
                 return Ok(Launched {
                     conflict: Some(*c),
                     notice: None,
+                    sync_failed: None,
+                })
+            }
+            cloudsaves::Prepared::Failed { message } => {
+                return Ok(Launched {
+                    conflict: None,
+                    notice: None,
+                    sync_failed: Some(message),
                 })
             }
             cloudsaves::Prepared::Ready { notice: n } => notice = n,
@@ -233,6 +244,7 @@ pub async fn launch(app: &AppHandle, game_id: &str, sync: bool) -> Result<Launch
     Ok(Launched {
         conflict: None,
         notice,
+        sync_failed: None,
     })
 }
 
@@ -354,7 +366,7 @@ async fn monitor(
     let _ = app.emit("library:changed", ());
     match result {
         Ok(Some(session)) => finish(&app, &session, Utc::now()).await,
-        Ok(None) => cloudsaves::after_exit(&app, &game_id).await,
+        Ok(None) => cloudsaves::after_exit(&app, &game_id, None).await,
         Err(e) => {
             log::error!("game {game_id} failed: {e}");
             sessions::remove(&state.paths.data, &game_id);
@@ -365,8 +377,15 @@ async fn monitor(
                     message: e.to_string(),
                 },
             );
-            // Also after a crash: the saves may still have changed.
-            cloudsaves::after_exit(&app, &game_id).await;
+            // Also after a crash: the saves may still have changed. Never
+            // read them while something of the game still runs and writes.
+            let matcher = sessions::Matcher::new(
+                &game_id,
+                &plan.dir,
+                plan.compat.as_ref().map(|c| c.prefix.as_path()),
+            );
+            sessions::wait_until_gone(matcher, CancellationToken::new()).await;
+            cloudsaves::after_exit(&app, &game_id, None).await;
         }
     }
 }
@@ -392,7 +411,7 @@ pub(crate) async fn finish(
         crate::playtime::record_local(&state, &session.game_id, secs.min(MAX_SESSION_SECS), ended);
     }
     sessions::remove(&state.paths.data, &session.game_id);
-    cloudsaves::after_exit(app, &session.game_id).await;
+    cloudsaves::after_exit(app, &session.game_id, Some(secs)).await;
 }
 
 /// Waits for the process to exit, killing it if `stop` fires.

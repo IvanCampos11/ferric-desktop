@@ -301,8 +301,9 @@ async fn play(app: &AppHandle, game_id: &str) {
         .map(|r| r.game.display_title().to_string())
         .unwrap_or_else(|| game_id.to_string());
     match crate::launcher::launch(app, game_id, true).await {
-        Ok(l) if l.conflict.is_some() => {
-            // The game page asks which saves to keep, then starts it.
+        Ok(l) if l.conflict.is_some() || l.sync_failed.is_some() => {
+            // The game page asks which saves to keep (or whether to play
+            // without syncing), then starts it.
             show_window(app);
             let _ = app.emit("tray:open-game", game_id);
         }

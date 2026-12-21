@@ -91,6 +91,7 @@ pub async fn session_get(app: AppHandle, state: St<'_>) -> Result<Session> {
             tauri::async_runtime::spawn(async move {
                 use tauri::Manager;
                 launcher::flush_playtime(&app.state::<AppState>()).await;
+                cloudsaves::upload_pending(&app).await;
             });
             Ok(Session {
                 server_url,
@@ -425,6 +426,23 @@ pub async fn saves_resolve(state: St<'_>, game_id: String, keep: cloudsaves::Kee
     cloudsaves::resolve(&state, &game_id, keep).await
 }
 
+/// Local backups of a game's saves, taken before anything replaced them.
+#[tauri::command]
+pub fn saves_backups(state: St<'_>, game_id: String) -> Vec<cloudsaves::LocalBackup> {
+    cloudsaves::list_backups(&state, &game_id)
+}
+
+#[tauri::command]
+pub async fn saves_restore_backup(state: St<'_>, game_id: String, name: String) -> Result<()> {
+    cloudsaves::restore_backup(&state, &game_id, &name).await
+}
+
+#[tauri::command]
+pub fn open_save_backups(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
+    let dir = cloudsaves::backups_folder(&state, &game_id)?;
+    open_path(&app, &dir.display().to_string())
+}
+
 #[tauri::command]
 pub fn stop_game(state: St<'_>, game_id: String) -> bool {
     state.running.stop(&game_id)
@@ -677,9 +695,13 @@ fn runner_for(state: &AppState, record: Option<&InstallRecord>) -> Result<compat
 }
 
 fn prefix_root(state: &AppState, game: &Game, record: Option<&InstallRecord>) -> PathBuf {
+    // The launcher names a new prefix after the installed copy's game
+    // record; use the same one so saves and the game agree.
     record
         .and_then(|r| r.prefix_dir.clone())
-        .unwrap_or_else(|| compat::default_prefix(&state.paths.data, game))
+        .unwrap_or_else(|| {
+            compat::default_prefix(&state.paths.data, record.map_or(game, |r| &r.game))
+        })
 }
 
 /// Which save entries apply and where their variables point: Windows builds

@@ -5,8 +5,9 @@
   import { ipc } from '../lib/ipc';
   import { app, assetUrl, attempt, toast } from '../lib/state.svelte';
   import type { GameDetail, SaveConflict } from '../lib/types';
-  import { ensureFocus } from './focus';
+  import { ensureFocus, focusFirst } from './focus';
   import TvConflict from './TvConflict.svelte';
+  import TvSaves from './TvSaves.svelte';
 
   let { gameId }: { gameId: string } = $props();
 
@@ -15,6 +16,10 @@
   let launching = $state(false);
   let confirmUninstall = $state(false);
   let conflict = $state<SaveConflict | null>(null);
+  /** Syncing failed before a launch: the message, while asking what to do. */
+  let syncFailed = $state<string | null>(null);
+  let savesOpen = $state(false);
+  let savesView: ReturnType<typeof TvSaves> | undefined = $state();
 
   $effect(() => {
     app.libraryTick;
@@ -50,10 +55,15 @@
 
   async function play(skipSync = false) {
     launching = true;
+    syncFailed = null;
     const r = await attempt(() => ipc.launch(gameId, skipSync));
     launching = false;
     if (r?.conflict) conflict = r.conflict;
-    else if (r?.notice) toast(r.notice);
+    else if (r?.sync_failed) {
+      syncFailed = r.sync_failed;
+      await tick();
+      focusFirst();
+    } else if (r?.notice) toast(r.notice);
   }
 
   async function keep(which: 'cloud' | 'local') {
@@ -74,6 +84,14 @@
 
   /** B / Esc: closes what's open on this page. False when there's nothing, so the page closes. */
   export function back(): boolean {
+    if (savesOpen) {
+      if (!savesView?.back()) savesOpen = false;
+      return true;
+    }
+    if (syncFailed) {
+      syncFailed = null;
+      return true;
+    }
     if (conflict) {
       conflict = null;
       return true;
@@ -132,6 +150,9 @@
           {:else}
             <span class="ask muted">No version for this computer yet</span>
           {/if}
+          {#if entry.installed && detail.saves.length}
+            <button data-tv disabled={busy || launching} onclick={() => (savesOpen = true)}>Saves</button>
+          {/if}
           {#if canUninstall}
             <button class="danger" data-tv disabled={busy} onclick={() => (confirmUninstall = true)}>Uninstall</button>
           {/if}
@@ -171,7 +192,59 @@
   />
 {/if}
 
+{#if syncFailed}
+  <div class="overlay">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="tv-sync-failed-title" data-tv-scope>
+      <h2 id="tv-sync-failed-title">Saves couldn't be synced</h2>
+      <p class="muted">{syncFailed}</p>
+      <p class="muted small">If you play anyway, nothing is overwritten: if the cloud has other saves, you'll choose which to keep next time.</p>
+      <div class="dialog-actions">
+        <button data-tv data-tv-default onclick={() => play()}>Try again</button>
+        <button data-tv onclick={() => play(true)}>Play anyway</button>
+        <button data-tv onclick={() => (syncFailed = null)}>Cancel</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if savesOpen}
+  <TvSaves
+    bind:this={savesView}
+    {gameId}
+    {title}
+    running={entry?.status === 'running'}
+    onclose={() => (savesOpen = false)}
+  />
+{/if}
+
 <style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.7);
+    display: grid;
+    place-items: center;
+    z-index: 20;
+  }
+  .dialog {
+    width: min(90vw, 46em);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.4em 1.6em;
+    display: grid;
+    gap: 0.9em;
+  }
+  .dialog h2 {
+    font-size: 1.3em;
+  }
+  .dialog-actions {
+    display: flex;
+    gap: 0.8em;
+  }
+  .small {
+    font-size: 0.8em;
+  }
   .game {
     position: relative;
     min-height: 100%;
