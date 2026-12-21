@@ -106,12 +106,22 @@ export const ipc = {
   tvStart: () => invoke<boolean>('tv_start'),
   tvFullscreen: (on: boolean) => invoke<void>('tv_fullscreen', { on }),
   tvFocus: () => invoke<void>('tv_focus'),
+  /** What the native controller reader last reported. */
+  tvPads: () => invoke<NativePads>('tv_pads'),
+  /** Adds a controller problem to the log file. */
+  tvLog: (message: string) => invoke<void>('tv_log', { message }),
 };
 
 /** A controller as read natively: W3C standard button order, y down-positive. */
 export interface NativePad {
   buttons: boolean[];
   axes: number[];
+}
+
+/** Every controller as read natively, and whether the native reader is running. */
+export interface NativePads {
+  ok: boolean;
+  pads: NativePad[];
 }
 
 interface EventMap {
@@ -131,8 +141,11 @@ interface EventMap {
   'uploads:changed': null;
   /** Another launch asked for TV mode (`--tv`). */
   'tv:enter': null;
-  /** Every connected controller, whenever one changes (read natively in TV mode). */
-  'tv:pads': NativePad[];
+  /**
+   * Every connected controller (read natively in TV mode), whenever one
+   * changes and every few milliseconds while a direction is held.
+   */
+  'tv:pads': NativePads;
 }
 
 export function on<K extends keyof EventMap>(

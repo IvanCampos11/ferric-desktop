@@ -137,6 +137,8 @@ pub fn run() {
             tv::tv_start,
             tv::tv_fullscreen,
             tv::tv_focus,
+            tv::tv_pads,
+            tv::tv_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ferric");

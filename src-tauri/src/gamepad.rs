@@ -7,12 +7,24 @@
 //! WebKitGTK builds have no gamepad support at all. So while TV mode is on, a
 //! background thread reads the pads with `gilrs` and emits `tv:pads`, a
 //! snapshot of every connected pad in the W3C "standard" layout the frontend
-//! already understands (`src/tv/input.ts`). Snapshots are only sent when
-//! something changed.
+//! already understands (`src/tv/input.ts`).
+//!
+//! The frontend runs entirely off these events, since the webview may not be
+//! drawing frames (WebKitGTK stops `requestAnimationFrame` for a window that
+//! isn't active). Every snapshot is the full current state, so nothing is lost
+//! if one is missed. Snapshots are sent when something changes, and every
+//! [`HELD_TICK`] while a direction is held, so the frontend's key repeat has a
+//! clock that doesn't depend on the webview. A fresh one goes out when the
+//! reader starts and when a pad connects or disconnects.
 
-use std::{sync::OnceLock, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::OnceLock,
+    thread,
+    time::{Duration, Instant},
+};
 
-use gilrs::{Axis, Button, Gilrs};
+use gilrs::{Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs, MappingSource};
 use parking_lot::{Condvar, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -22,6 +34,44 @@ const IDLE_WAIT: Duration = Duration::from_millis(250);
 /// Pause after each snapshot, which caps the event rate (~120 Hz) when a stick
 /// is being moved.
 const MIN_GAP: Duration = Duration::from_millis(8);
+/// How often an unchanged snapshot is sent again while a direction is held.
+/// With `MIN_GAP` that's a delivery about every 40 ms, fine enough for the
+/// frontend's 110 ms repeat interval.
+const HELD_TICK: Duration = Duration::from_millis(30);
+/// How far a stick must be pushed to count as a direction (`STICK_THRESHOLD`
+/// in `input.ts`).
+const STICK_HELD: f32 = 0.5;
+
+/// What the native reader knows, as sent in `tv:pads`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Snapshot {
+    /// The reader is running. When it isn't (TV mode is off, or the platform
+    /// has no controller support) the frontend falls back to the webview's
+    /// Gamepad API.
+    pub ok: bool,
+    /// Every connected pad; empty when none is.
+    pub pads: Vec<Pad>,
+}
+
+impl Snapshot {
+    const OFF: Self = Self {
+        ok: false,
+        pads: Vec::new(),
+    };
+}
+
+/// The latest snapshot, for `tv_pads`: the frontend may start listening after
+/// the reader has already sent its first one.
+static LATEST: Mutex<Snapshot> = Mutex::new(Snapshot::OFF);
+
+pub fn latest() -> Snapshot {
+    LATEST.lock().clone()
+}
+
+fn publish(app: &AppHandle, snapshot: Snapshot) {
+    *LATEST.lock() = snapshot.clone();
+    let _ = app.emit("tv:pads", &snapshot);
+}
 
 /// One pad as the frontend sees it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -74,7 +124,17 @@ fn standard_axes(lx: f32, ly: f32, rx: f32, ry: f32) -> Vec<f32> {
     vec![clean(lx), clean(-ly), clean(rx), clean(-ry)]
 }
 
-fn snapshot(gilrs: &Gilrs) -> Vec<Pad> {
+/// Whether a d-pad direction or the left stick is held on any pad, which is
+/// when the frontend needs a steady stream to repeat the move.
+fn direction_held(pads: &[Pad]) -> bool {
+    pads.iter().any(|p| {
+        let dpad = (12..=15).any(|i| p.buttons.get(i).copied().unwrap_or(false));
+        let stick = p.axes.iter().take(2).any(|v| v.abs() >= STICK_HELD);
+        dpad || stick
+    })
+}
+
+fn pads(gilrs: &Gilrs) -> Vec<Pad> {
     let mut pads: Vec<_> = gilrs.gamepads().collect();
     pads.sort_by_key(|(id, _)| usize::from(*id));
     pads.into_iter()
@@ -133,11 +193,17 @@ fn run(app: &AppHandle, reader: &Reader) {
         // Created here and dropped when TV mode ends, so the pads aren't held
         // open while nobody needs them.
         match Gilrs::new() {
-            Ok(gilrs) => read(app, reader, gilrs),
+            Ok(gilrs) => {
+                log::info!("Native controller reader started");
+                read(app, reader, gilrs);
+                *LATEST.lock() = Snapshot::OFF;
+                log::info!("Native controller reader stopped");
+            }
             Err(e) => {
                 log::warn!("Controllers unavailable natively: {e}");
-                // The webview's Gamepad API may still work; wait for the next
-                // time TV mode is turned on.
+                // The webview's Gamepad API may still work.
+                publish(app, Snapshot::OFF);
+                // Wait for the next time TV mode is turned on.
                 let mut on = reader.on.lock();
                 while *on {
                     reader.changed.wait(&mut on);
@@ -147,22 +213,91 @@ fn run(app: &AppHandle, reader: &Reader) {
     }
 }
 
-fn read(app: &AppHandle, reader: &Reader, mut gilrs: Gilrs) {
-    let mut last: Option<Vec<Pad>> = None;
-    while *reader.on.lock() {
-        // Returns as soon as something happens; the timeout only bounds how
-        // long it takes to notice that TV mode ended.
-        if gilrs.next_event_blocking(Some(IDLE_WAIT)).is_none() && last.is_some() {
-            continue;
+fn describe(id: GamepadId, pad: &Gamepad<'_>) -> String {
+    let mapped = match pad.mapping_source() {
+        MappingSource::SdlMappings => "mapped",
+        MappingSource::Driver => "driver layout, no SDL mapping",
+        MappingSource::None => "unmapped",
+    };
+    format!("{} (id {}, {mapped})", pad.name(), usize::from(id))
+}
+
+/// Logs pads coming and going. True if the set of pads changed.
+fn track(gilrs: &Gilrs, names: &mut HashMap<usize, String>, ev: &Event) -> bool {
+    let id = usize::from(ev.id);
+    match ev.event {
+        EventType::Connected => {
+            if let Some(pad) = gilrs.connected_gamepad(ev.id) {
+                let name = describe(ev.id, &pad);
+                if names.insert(id, name.clone()).is_none() {
+                    log::info!("Controller connected: {name}");
+                }
+            }
+            true
         }
-        while gilrs.next_event().is_some() {}
-        let now = snapshot(&gilrs);
-        if last.as_ref() != Some(&now) {
+        EventType::Disconnected => {
+            let name = names.remove(&id).unwrap_or_else(|| format!("id {id}"));
+            log::info!("Controller disconnected: {name}");
+            true
+        }
+        _ => false,
+    }
+}
+
+fn read(app: &AppHandle, reader: &Reader, mut gilrs: Gilrs) {
+    let mut names = HashMap::new();
+    for (id, pad) in gilrs.gamepads() {
+        let name = describe(id, &pad);
+        log::info!("Controller found: {name}");
+        names.insert(usize::from(id), name);
+    }
+    if names.is_empty() {
+        log::info!("No controllers found yet");
+    }
+
+    // Always starts with a full snapshot, so the frontend never works from
+    // what was held before the reader (re)started.
+    let mut last = pads(&gilrs);
+    let mut last_sent = Instant::now();
+    publish(
+        app,
+        Snapshot {
+            ok: true,
+            pads: last.clone(),
+        },
+    );
+
+    while *reader.on.lock() {
+        // Returns as soon as something happens; the timeout bounds how long
+        // it takes to notice that TV mode ended, and paces the repeats of a
+        // held direction.
+        let wait = if direction_held(&last) {
+            HELD_TICK
+        } else {
+            IDLE_WAIT
+        };
+        let mut set_changed = false;
+        if let Some(ev) = gilrs.next_event_blocking(Some(wait)) {
+            set_changed |= track(&gilrs, &mut names, &ev);
+        }
+        while let Some(ev) = gilrs.next_event() {
+            set_changed |= track(&gilrs, &mut names, &ev);
+        }
+        let now = pads(&gilrs);
+        let repeat = direction_held(&now) && last_sent.elapsed() >= HELD_TICK;
+        if set_changed || repeat || now != last {
             if !*reader.on.lock() {
                 break;
             }
-            let _ = app.emit("tv:pads", &now);
-            last = Some(now);
+            publish(
+                app,
+                Snapshot {
+                    ok: true,
+                    pads: now.clone(),
+                },
+            );
+            last = now;
+            last_sent = Instant::now();
         }
         thread::sleep(MIN_GAP);
     }
@@ -221,6 +356,41 @@ mod tests {
     fn centered_stick_has_no_negative_zero() {
         let axes = standard_axes(0.0, 0.0, 0.0, 0.0);
         assert!(axes.iter().all(|v| v.is_sign_positive() && *v == 0.0));
+    }
+
+    fn pad(pressed: &[usize], axes: [f32; 4]) -> Pad {
+        Pad {
+            buttons: (0..17).map(|i| pressed.contains(&i)).collect(),
+            axes: axes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn an_idle_pad_holds_no_direction() {
+        assert!(!direction_held(&[]));
+        assert!(!direction_held(&[pad(&[], [0.0; 4])]));
+        // Other buttons and the right stick don't repeat.
+        assert!(!direction_held(&[pad(&[0, 4, 9], [0.0, 0.0, 1.0, -1.0])]));
+    }
+
+    #[test]
+    fn dpad_buttons_hold_a_direction() {
+        for b in 12..=15 {
+            assert!(direction_held(&[pad(&[b], [0.0; 4])]), "button {b}");
+        }
+    }
+
+    #[test]
+    fn the_left_stick_holds_a_direction_past_the_threshold() {
+        assert!(!direction_held(&[pad(&[], [0.49, -0.3, 0.0, 0.0])]));
+        assert!(direction_held(&[pad(&[], [0.5, 0.0, 0.0, 0.0])]));
+        assert!(direction_held(&[pad(&[], [0.0, -0.9, 0.0, 0.0])]));
+    }
+
+    #[test]
+    fn any_pad_can_hold_a_direction() {
+        let pads = [pad(&[], [0.0; 4]), pad(&[13], [0.0; 4])];
+        assert!(direction_held(&pads));
     }
 
     #[test]
