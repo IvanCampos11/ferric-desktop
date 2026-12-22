@@ -76,7 +76,7 @@ pub use launch::before_launch;
 pub use manual::{
     backups_folder, list_backups, resolve, restore_backup, restore_snapshot, status, Status,
 };
-use {archive::*, exit::*, files::*, launch::*, manual::*, places::*, staging::*, transfer::*};
+use {archive::*, files::*, places::*, staging::*, transfer::*};
 
 const MANIFEST: &str = "ferric-save.json";
 /// Refuses to unpack more than this, whatever the zip claims (zip bombs).
