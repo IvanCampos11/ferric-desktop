@@ -34,6 +34,8 @@ import type {
   ImportPreview,
   ImportStarted,
   EmulatorView,
+  ProblemEntry,
+  ProblemsView,
 } from './types';
 
 export const ipc = {
@@ -105,6 +107,9 @@ export const ipc = {
   settings: () => invoke<Settings>('settings_get'),
   updateSettings: (patch: SettingsPatch) => invoke<Settings>('settings_update', { patch }),
   lanStatus: () => invoke<LanStatus>('lan_status'),
+  problems: () => invoke<ProblemsView>('problems_list'),
+  /** Sends one report now (also with sending switched off). */
+  problemSend: (id: string) => invoke<void>('problem_send', { id }),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
   quit: () => invoke<void>('quit_app'),
 
@@ -140,6 +145,10 @@ interface EventMap {
   'library:changed': null;
   'session:expired': null;
   'game:error': { game_id: string; message: string };
+  /** Something went wrong: show the player the notice. */
+  'problem:new': ProblemEntry;
+  /** A report was sent or refused. */
+  'problems:changed': null;
   /** A game started from the tray needs its page (to pick which saves to keep). */
   'tray:open-game': string;
   'uploads:progress': UploadProgress;

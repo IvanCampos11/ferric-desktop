@@ -410,6 +410,7 @@ pub fn start_worker(app: AppHandle) {
             if let Err(e) = &result {
                 if !matches!(e, Error::Cancelled) {
                     log::error!("download of {} failed: {e}", req.game.id);
+                    crate::problems::download_failed(&req, *progress.kind.lock(), e);
                 }
                 if matches!(e, Error::Unauthorized) {
                     state.forget_session();

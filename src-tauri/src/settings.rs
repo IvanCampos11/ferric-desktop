@@ -44,6 +44,9 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Open the fullscreen TV mode instead of the normal window.
     pub start_in_tv: bool,
+    /// Send problem reports (a game that closed right after starting, a
+    /// failed install...) to the server, when it takes them.
+    pub problem_reports: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +70,7 @@ impl Default for Settings {
             start_with_system: false,
             start_minimized: false,
             start_in_tv: false,
+            problem_reports: true,
             emulators: Default::default(),
         }
     }
@@ -92,6 +96,7 @@ pub struct SettingsPatch {
     pub start_with_system: Option<bool>,
     pub start_minimized: Option<bool>,
     pub start_in_tv: Option<bool>,
+    pub problem_reports: Option<bool>,
 }
 
 impl Settings {
@@ -158,6 +163,9 @@ impl Settings {
         }
         if let Some(v) = patch.start_in_tv {
             self.start_in_tv = v;
+        }
+        if let Some(v) = patch.problem_reports {
+            self.problem_reports = v;
         }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());

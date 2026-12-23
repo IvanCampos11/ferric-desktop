@@ -144,6 +144,7 @@ pub(super) async fn sync_after_play(
                         // A single offline moment isn't worth a pop-up; it
                         // retries when the server is back.
                         let quiet = e.is_offline() && failures < 2;
+                        crate::problems::save_sync_failed(game_id, &e);
                         Ok(Outcome {
                             message: (!quiet).then(|| {
                                 format!("Couldn't upload your saves: {e}. They stay on this computer and upload once that's fixed.")
@@ -158,6 +159,7 @@ pub(super) async fn sync_after_play(
     .await;
     result.unwrap_or_else(|e| {
         log::warn!("cloud saves for {game_id}: sync after play failed: {e}");
+        crate::problems::save_sync_failed(game_id, &e);
         Outcome {
             message: Some(format!("Couldn't sync your saves: {e}")),
             notify: false,

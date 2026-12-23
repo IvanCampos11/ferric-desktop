@@ -2,7 +2,15 @@
 // anything that needs real logic belongs in Rust.
 
 import { errorMessage, isUnauthorized } from './ipc';
-import type { ActiveDownload, AppInfo, Session, UpdateInfo, UpdateProgress, UploadProgress } from './types';
+import type {
+  ActiveDownload,
+  AppInfo,
+  ProblemEntry,
+  Session,
+  UpdateInfo,
+  UpdateProgress,
+  UploadProgress,
+} from './types';
 
 export type View = 'library' | 'game' | 'downloads' | 'uploads' | 'settings';
 
@@ -38,6 +46,10 @@ export const app = $state({
   autoPlay: null as string | null,
   /** The fullscreen, controller-driven TV mode is showing (src/tv). */
   tv: false,
+  /** The latest problem (game closed right after starting...), until dismissed. */
+  problem: null as ProblemEntry | null,
+  /** Bumped on `problems:changed` so the Settings list re-fetches. */
+  problemsTick: 0,
 });
 
 let toastId = 0;
