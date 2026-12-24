@@ -354,41 +354,6 @@ pub(crate) struct ApiErrorBody {
     pub message: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn game_tolerates_nulls() {
-        let g: Game = serde_json::from_str(
-            r#"{"id":"game_1","title":null,"save_locations":null,"versions":null}"#,
-        )
-        .unwrap();
-        assert_eq!(g.display_title(), "game_1");
-        assert!(g.save_locations.is_empty() && g.versions.is_empty());
-    }
-
-    #[test]
-    fn library_accepts_both_shapes() {
-        let a: LibraryResponse = serde_json::from_str(r#"[{"id":"a"}]"#).unwrap();
-        let b: LibraryResponse = serde_json::from_str(r#"{"games":[{"id":"a"}]}"#).unwrap();
-        assert_eq!(a.into_games().len(), 1);
-        assert_eq!(b.into_games().len(), 1);
-    }
-
-    #[test]
-    fn pair_poll_statuses() {
-        assert!(matches!(
-            serde_json::from_str::<PairPoll>(r#"{"status":"pending"}"#).unwrap(),
-            PairPoll::Pending
-        ));
-        let p: PairPoll =
-            serde_json::from_str(r#"{"status":"approved","client_id":"cli_1","token":"t"}"#)
-                .unwrap();
-        assert!(matches!(p, PairPoll::Approved { token } if token == "t"));
-    }
-}
-
 // ---- Uploads (admins only) ----
 
 /// `GET /uploads/targets`: where a new version can go.
@@ -525,4 +490,39 @@ impl UploadList {
 pub struct UploadFinished {
     pub game_id: String,
     pub version_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_tolerates_nulls() {
+        let g: Game = serde_json::from_str(
+            r#"{"id":"game_1","title":null,"save_locations":null,"versions":null}"#,
+        )
+        .unwrap();
+        assert_eq!(g.display_title(), "game_1");
+        assert!(g.save_locations.is_empty() && g.versions.is_empty());
+    }
+
+    #[test]
+    fn library_accepts_both_shapes() {
+        let a: LibraryResponse = serde_json::from_str(r#"[{"id":"a"}]"#).unwrap();
+        let b: LibraryResponse = serde_json::from_str(r#"{"games":[{"id":"a"}]}"#).unwrap();
+        assert_eq!(a.into_games().len(), 1);
+        assert_eq!(b.into_games().len(), 1);
+    }
+
+    #[test]
+    fn pair_poll_statuses() {
+        assert!(matches!(
+            serde_json::from_str::<PairPoll>(r#"{"status":"pending"}"#).unwrap(),
+            PairPoll::Pending
+        ));
+        let p: PairPoll =
+            serde_json::from_str(r#"{"status":"approved","client_id":"cli_1","token":"t"}"#)
+                .unwrap();
+        assert!(matches!(p, PairPoll::Approved { token } if token == "t"));
+    }
 }
