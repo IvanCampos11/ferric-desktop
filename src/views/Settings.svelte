@@ -3,6 +3,7 @@
   import { ipc } from '../lib/ipc';
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
   import { enterTv } from '../tv/mode';
+  import ProblemReports from '../components/ProblemReports.svelte';
   import type { CompatToolsView, EmulatorView, LanStatus, Settings, SettingsPatch } from '../lib/types';
 
   let settings = $state<Settings | null>(null);
@@ -327,6 +328,11 @@
         </div>
         <button disabled={checking} onclick={checkUpdates}>{checking ? 'Checking…' : 'Check for updates'}</button>
       </div>
+    </section>
+
+    <section>
+      <h3>Problem reports</h3>
+      <ProblemReports sending={settings.problem_reports} onchange={(on) => save({ problem_reports: on })} />
     </section>
 
     <section>

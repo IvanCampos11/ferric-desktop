@@ -12,6 +12,7 @@ use std::{
     fs::{self, File},
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
+    time::{Duration, Instant},
 };
 
 use chrono::{SecondsFormat, Utc};
@@ -28,6 +29,7 @@ use crate::{
     error::{Error, Result},
     fsutil,
     installs::InstallRecord,
+    problems::{self, Kind, Problem},
     sessions,
     state::AppState,
 };
@@ -79,6 +81,7 @@ struct GameError {
 /// How to start programs for one installed game.
 struct Plan {
     game_id: String,
+    version_id: String,
     dir: PathBuf,
     /// Console builds: the system, played through an emulator.
     system: Option<String>,
@@ -123,6 +126,7 @@ impl Plan {
         };
         Ok(Self {
             game_id: record.game.id.clone(),
+            version_id: version.id.clone(),
             system: crate::emulators::is_emulated(&version.platform)
                 .then(|| version.platform.clone()),
             dir: record.install_dir.clone(),
@@ -204,6 +208,35 @@ impl Plan {
         }
         Ok(status)
     }
+
+    /// A problem with this game, its runner and log filled in.
+    fn problem(&self, kind: Kind) -> Problem {
+        let mut problem = Problem::new(kind).game(&self.game_id, Some(&self.version_id));
+        problem.runner = Some(match (&self.system, &self.compat) {
+            (Some(system), _) => (format!("emulator ({system})"), None),
+            (None, Some(c)) => problems::runner_info(&c.runner),
+            (None, None) => ("native".into(), None),
+        });
+        problem.game_log = Some(self.log.clone());
+        problem
+    }
+
+    /// Reports a game that closed right after starting, or crashed.
+    fn report_exit(&self, status: &ExitStatus, ran: Duration, stopped: bool) {
+        #[cfg(unix)]
+        let signal = std::os::unix::process::ExitStatusExt::signal(status);
+        #[cfg(not(unix))]
+        let signal: Option<i32> = None;
+        let secs = ran.as_secs_f64();
+        let Some(kind) = problems::classify_exit(status.code(), signal, secs, stopped) else {
+            return;
+        };
+        let mut problem = self.problem(kind);
+        problem.exit_code = status.code().map(i64::from);
+        problem.signal = signal.map(problems::signal_name);
+        problem.runtime_seconds = Some(secs);
+        problems::report(problem);
+    }
 }
 
 /// What `launch` did.
@@ -281,8 +314,25 @@ fn start(app: &AppHandle, state: &AppState, game_id: &str) -> Result<()> {
         .ok_or_else(|| {
             Error::invalid("This version has no launch command. Ask your server admin to set one.")
         })?;
+    spawn_game(app, state, &record, version, launch).inspect_err(|e| {
+        problems::report(
+            Problem::new(Kind::LaunchFailed)
+                .game(game_id, Some(&version.id))
+                .message(e.to_string()),
+        )
+    })
+}
 
-    let plan = Plan::new(state, &record, version)?;
+/// Plans the launch and starts the first program (setup or game).
+fn spawn_game(
+    app: &AppHandle,
+    state: &AppState,
+    record: &InstallRecord,
+    version: &Version,
+    launch: &str,
+) -> Result<()> {
+    let game_id = record.game.id.as_str();
+    let plan = Plan::new(state, record, version)?;
     let game_cmd = plan.command(launch)?;
     let setup_cmd = match version
         .setup_command
@@ -354,7 +404,8 @@ async fn monitor(
             log: plan.log.clone(),
         };
         sessions::save(&state.paths.data, &session);
-        plan.wait(&mut child, &stop).await?;
+        let started = Instant::now();
+        let status = plan.wait(&mut child, &stop).await?;
         // Launchers often start the real game and exit: keep going until
         // nothing of the game is left (Stop kills what remains).
         let matcher = sessions::Matcher::new(
@@ -363,6 +414,7 @@ async fn monitor(
             plan.compat.as_ref().map(|c| c.prefix.as_path()),
         );
         sessions::wait_until_gone(matcher, stop.clone()).await;
+        plan.report_exit(&status, started.elapsed(), stop.is_cancelled());
         Ok(Some(session))
     }
     .await;
@@ -374,6 +426,7 @@ async fn monitor(
         Ok(None) => cloudsaves::after_exit(&app, &game_id, None).await,
         Err(e) => {
             log::error!("game {game_id} failed: {e}");
+            problems::report(plan.problem(Kind::LaunchFailed).message(e.to_string()));
             sessions::remove(&state.paths.data, &game_id);
             let _ = app.emit(
                 "game:error",

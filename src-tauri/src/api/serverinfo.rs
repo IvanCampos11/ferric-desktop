@@ -29,6 +29,8 @@ pub mod cap {
     /// Cloud save snapshots uploaded in resumable pieces, and `Range` on
     /// snapshot downloads.
     pub const SAVE_CHUNKS: &str = "save_chunks";
+    /// `POST /reports`: problem reports (see `crate::problems`).
+    pub const PROBLEM_REPORTS: &str = "problem_reports";
 }
 
 /// What servers without `/info` offer (cloud saves come from `/me`).

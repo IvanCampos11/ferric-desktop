@@ -406,6 +406,8 @@ export interface Settings {
   start_minimized: boolean;
   /** Open TV mode on start. */
   start_in_tv: boolean;
+  /** Send problem reports to the server (when it takes them). */
+  problem_reports: boolean;
 }
 
 export interface LanStatus {
@@ -432,6 +434,7 @@ export type SettingsPatch = Partial<
     | 'start_with_system'
     | 'start_minimized'
     | 'start_in_tv'
+    | 'problem_reports'
   >
 > & {
   /** A tool id, or '' for automatic. */
@@ -522,4 +525,41 @@ export interface UploadDone {
   error: string | null;
   game_id: string | null;
   version_id: string | null;
+}
+
+export type ProblemKind =
+  | 'game_exit'
+  | 'game_crash'
+  | 'launch_failed'
+  | 'install_failed'
+  | 'update_failed'
+  | 'verify_failed'
+  | 'save_sync_failed'
+  | 'app_panic';
+
+/** A problem report kept on this PC (src-tauri/src/problems). */
+export interface ProblemEntry {
+  id: string;
+  kind: ProblemKind;
+  /** "Game closed right after starting", ... */
+  title: string;
+  game_id: string | null;
+  game_title: string | null;
+  /** The likely cause and its fix, when Ferric recognised it. */
+  cause: string | null;
+  error_line: string | null;
+  status: 'queued' | 'sent' | 'off' | 'rejected';
+  /** Why the server refused it. */
+  error: string | null;
+  occurred_at: string;
+  count: number;
+  /** The whole report as text. */
+  details: string;
+}
+
+export interface ProblemsView {
+  sending: boolean;
+  /** Whether the server takes reports (null until asked). */
+  server_supports: boolean | null;
+  entries: ProblemEntry[];
 }

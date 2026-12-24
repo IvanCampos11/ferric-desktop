@@ -3,6 +3,7 @@
   import { ipc, on } from './lib/ipc';
   import { app, attempt, openGame, signedOut, toast, type View } from './lib/state.svelte';
   import Toasts from './components/Toasts.svelte';
+  import ProblemNotice from './components/ProblemNotice.svelte';
   import Pair from './views/Pair.svelte';
   import Library from './views/Library.svelte';
   import { bytes, eta, percent, phaseLabel } from './lib/format';
@@ -32,6 +33,20 @@
         toast('This device was signed out. Pair it again to continue.', true);
       }),
       on('game:error', (e) => toast(e.message, true)),
+      on('problem:new', (p) => {
+        app.problem = p;
+        app.problemsTick++;
+      }),
+      on('problems:changed', () => {
+        app.problemsTick++;
+        if (app.problem) {
+          const id = app.problem.id;
+          attempt(ipc.problems).then((v) => {
+            const fresh = v?.entries.find((e) => e.id === id);
+            if (fresh && app.problem?.id === id) app.problem = fresh;
+          });
+        }
+      }),
       on('tray:open-game', (id) => {
         app.autoPlay = id;
         openGame(id);
@@ -195,6 +210,9 @@
           <button class="link small" onclick={() => (app.updateDismissed = app.update?.version ?? null)}>Later</button>
         {/if}
       </div>
+    {/if}
+    {#if app.problem}
+      <ProblemNotice problem={app.problem} />
     {/if}
     <main>
       {#if app.view === 'library' || app.view === 'game'}

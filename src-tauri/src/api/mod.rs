@@ -1,6 +1,7 @@
 //! HTTP client for the Ferric client API. The bearer token lives only here and
 //! in the OS keychain; it is never handed to the webview.
 
+mod reports;
 mod serverinfo;
 mod types;
 

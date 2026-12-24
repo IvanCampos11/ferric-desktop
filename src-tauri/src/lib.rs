@@ -22,6 +22,7 @@ mod notify;
 mod pairing;
 mod paths;
 mod playtime;
+mod problems;
 mod saves;
 mod sessions;
 mod settings;
@@ -66,6 +67,7 @@ pub fn run() {
             app.manage(state);
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
+            problems::start(app.handle().clone());
             sessions::reattach(app.handle().clone());
             lan::apply(app.handle());
             lan::start_backfill(app.handle().clone());
@@ -129,6 +131,8 @@ pub fn run() {
             commands::settings_update,
             commands::lan_status,
             commands::pick_library_dir,
+            problems::commands::problems_list,
+            problems::commands::problem_send,
             emulators::emulators_get,
             emulators::emulator_pick,
             import::import_candidates,

@@ -44,6 +44,7 @@ pub async fn before_launch(state: &AppState, game_id: &str) -> Result<Prepared> 
         Err(e) => {
             let base = decide::baseline(&sync, &here);
             log::warn!("cloud saves for {game_id}: couldn't get the cloud version: {e} ({base:?})");
+            crate::problems::save_sync_failed(game_id, &e);
             if base != Baseline::Known {
                 return Ok(Prepared::Failed {
                     message: format!(
@@ -165,6 +166,7 @@ pub async fn before_launch(state: &AppState, game_id: &str) -> Result<Prepared> 
                 ))),
                 Err(e) => {
                     log::error!("cloud saves for {game_id}: restore failed: {e}");
+                    crate::problems::save_sync_failed(game_id, &e);
                     Ok(Prepared::Failed {
                         message: format!("Couldn't restore your cloud saves: {e}"),
                     })
