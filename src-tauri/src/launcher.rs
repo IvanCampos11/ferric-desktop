@@ -24,8 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     api::{self, PlaytimeReport, Version},
-    cloudsaves,
-    compat::{self, Runner},
+    cloudsaves, compat,
     error::{Error, Result},
     fsutil,
     installs::InstallRecord,
@@ -35,9 +34,11 @@ use crate::{
 };
 
 mod command;
+mod runner;
 
+use command::parse_command;
 pub(crate) use command::split_command;
-use command::{native_command, parse_command};
+use runner::{Compat, Emulator, Native, Program, Runner};
 
 const MAX_SESSION_SECS: u64 = 7 * 24 * 60 * 60;
 
@@ -83,16 +84,8 @@ struct Plan {
     game_id: String,
     version_id: String,
     dir: PathBuf,
-    /// Console builds: the system, played through an emulator.
-    system: Option<String>,
     log: PathBuf,
-    compat: Option<CompatPlan>,
-}
-
-struct CompatPlan {
-    runner: Runner,
-    prefix: PathBuf,
-    steam_app_id: Option<u64>,
+    runner: Box<dyn Runner>,
 }
 
 impl Plan {
@@ -101,7 +94,11 @@ impl Plan {
             .install_dir
             .file_name()
             .map_or("game".into(), |n| n.to_string_lossy().into_owned());
-        let compat = if compat::needs_compat(&version.platform) {
+        let runner: Box<dyn Runner> = if crate::emulators::is_emulated(&version.platform) {
+            Box::new(Emulator {
+                system: version.platform.clone(),
+            })
+        } else if compat::needs_compat(&version.platform) {
             let tools = compat::detect(&state.paths.compat_tools());
             let choice = record.compat_tool.clone().or(state.settings().compat_tool);
             let prefix = match &record.prefix_dir {
@@ -116,22 +113,20 @@ impl Plan {
                     p
                 }
             };
-            Some(CompatPlan {
-                runner: compat::resolve(&tools, choice.as_deref())?,
+            Box::new(Compat {
+                tool: compat::resolve(&tools, choice.as_deref())?,
                 prefix,
                 steam_app_id: record.game.steam_app_id,
             })
         } else {
-            None
+            Box::new(Native)
         };
         Ok(Self {
             game_id: record.game.id.clone(),
             version_id: version.id.clone(),
-            system: crate::emulators::is_emulated(&version.platform)
-                .then(|| version.platform.clone()),
             dir: record.install_dir.clone(),
             log: state.paths.data.join("logs").join(format!("{folder}.log")),
-            compat,
+            runner,
         })
     }
 
@@ -144,26 +139,11 @@ impl Plan {
                 exe.strip_prefix(&self.dir).unwrap_or(&exe).display()
             )));
         }
-        let mut cmd = match (&self.system, &self.compat) {
-            // Console game: the launch file is the ROM, opened by an emulator.
-            (Some(system), _) => {
-                let mut c = crate::emulators::command(system, &exe)?;
-                c.current_dir(&self.dir);
-                c
-            }
-            (None, None) => native_command(&self.dir, &exe, args),
-            (None, Some(c)) => compat::command(
-                &c.runner,
-                compat::Launch {
-                    exe: &exe,
-                    args,
-                    // Windows games expect to start in their own folder.
-                    cwd: exe.parent().unwrap_or(&self.dir),
-                    prefix_root: &c.prefix,
-                    steam_app_id: c.steam_app_id,
-                },
-            )?,
-        };
+        let mut cmd = self.runner.command(Program {
+            dir: &self.dir,
+            exe: &exe,
+            args,
+        })?;
         cmd.stdin(Stdio::null());
         // Inherited by everything the game starts, so it can be found later.
         cmd.env(crate::sessions::ENV_GAME_ID, &self.game_id);
@@ -176,8 +156,6 @@ impl Plan {
                 cmd.stdout(Stdio::null()).stderr(Stdio::null());
             }
         }
-        // Inherited by everything the game starts, so it can be found later.
-        cmd.env(crate::sessions::ENV_GAME_ID, &self.game_id);
         Ok(cmd)
     }
 
@@ -186,24 +164,22 @@ impl Plan {
     /// and exit). `stop` kills everything.
     async fn wait(&self, child: &mut Child, stop: &CancellationToken) -> Result<ExitStatus> {
         let status = wait(child, stop).await?;
-        if let Some(c) = &self.compat {
-            if !stop.is_cancelled() {
-                if let Some(mut w) = compat::wineserver(&c.runner, &c.prefix, "-w") {
-                    w.stdout(Stdio::null()).stderr(Stdio::null());
-                    crate::hostenv::apply(&mut w);
-                    if let Ok(mut waiter) = w.spawn() {
-                        tokio::select! {
-                            _ = waiter.wait() => {}
-                            _ = stop.cancelled() => { let _ = waiter.kill().await; }
-                        }
+        if !stop.is_cancelled() {
+            if let Some(mut w) = self.runner.prefix_server("-w") {
+                w.stdout(Stdio::null()).stderr(Stdio::null());
+                crate::hostenv::apply(&mut w);
+                if let Ok(mut waiter) = w.spawn() {
+                    tokio::select! {
+                        _ = waiter.wait() => {}
+                        _ = stop.cancelled() => { let _ = waiter.kill().await; }
                     }
                 }
             }
-            if stop.is_cancelled() {
-                if let Some(mut k) = compat::wineserver(&c.runner, &c.prefix, "-k") {
-                    crate::hostenv::apply(&mut k);
-                    let _ = k.stdout(Stdio::null()).stderr(Stdio::null()).status().await;
-                }
+        }
+        if stop.is_cancelled() {
+            if let Some(mut k) = self.runner.prefix_server("-k") {
+                crate::hostenv::apply(&mut k);
+                let _ = k.stdout(Stdio::null()).stderr(Stdio::null()).status().await;
             }
         }
         Ok(status)
@@ -212,11 +188,7 @@ impl Plan {
     /// A problem with this game, its runner and log filled in.
     fn problem(&self, kind: Kind) -> Problem {
         let mut problem = Problem::new(kind).game(&self.game_id, Some(&self.version_id));
-        problem.runner = Some(match (&self.system, &self.compat) {
-            (Some(system), _) => (format!("emulator ({system})"), None),
-            (None, Some(c)) => problems::runner_info(&c.runner),
-            (None, None) => ("native".into(), None),
-        });
+        problem.runner = Some(self.runner.info());
         problem.game_log = Some(self.log.clone());
         problem
     }
@@ -400,7 +372,7 @@ async fn monitor(
             session_id: api::new_session_id(),
             started_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
             install_dir: plan.dir.clone(),
-            prefix: plan.compat.as_ref().map(|c| c.prefix.clone()),
+            prefix: plan.runner.prefix().map(Path::to_path_buf),
             log: plan.log.clone(),
         };
         sessions::save(&state.paths.data, &session);
@@ -408,11 +380,7 @@ async fn monitor(
         let status = plan.wait(&mut child, &stop).await?;
         // Launchers often start the real game and exit: keep going until
         // nothing of the game is left (Stop kills what remains).
-        let matcher = sessions::Matcher::new(
-            &game_id,
-            &plan.dir,
-            plan.compat.as_ref().map(|c| c.prefix.as_path()),
-        );
+        let matcher = sessions::Matcher::new(&game_id, &plan.dir, plan.runner.prefix());
         sessions::wait_until_gone(matcher, stop.clone()).await;
         plan.report_exit(&status, started.elapsed(), stop.is_cancelled());
         Ok(Some(session))
@@ -437,11 +405,7 @@ async fn monitor(
             );
             // Also after a crash: the saves may still have changed. Never
             // read them while something of the game still runs and writes.
-            let matcher = sessions::Matcher::new(
-                &game_id,
-                &plan.dir,
-                plan.compat.as_ref().map(|c| c.prefix.as_path()),
-            );
+            let matcher = sessions::Matcher::new(&game_id, &plan.dir, plan.runner.prefix());
             sessions::wait_until_gone(matcher, CancellationToken::new()).await;
             cloudsaves::after_exit(&app, &game_id, None).await;
         }
