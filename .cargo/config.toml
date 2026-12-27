@@ -1,0 +1,5 @@
+# `cargo test` writes the TypeScript types generated from the Rust IPC types
+# (ts-rs, `#[ts(export)]`) here. Commit what it writes; CI fails when the
+# committed files are out of date.
+[env]
+TS_RS_EXPORT_DIR = { value = "src/lib/generated", relative = true }

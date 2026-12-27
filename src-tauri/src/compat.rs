@@ -23,6 +23,7 @@ use std::{
 
 use serde::Serialize;
 use tokio::process::Command;
+use ts_rs::TS;
 
 use crate::{
     api::Game,
@@ -35,14 +36,16 @@ pub fn needs_compat(platform: &str) -> bool {
     cfg!(target_os = "linux") && platform == "windows"
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum ToolKind {
     Proton,
     Wine,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "CompatTool")]
 pub struct Tool {
     /// Stable id stored in settings: `proton:<folder name>` or `wine`.
     pub id: String,

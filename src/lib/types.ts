@@ -332,20 +332,10 @@ export interface LocalBackup {
   files: number | null;
 }
 
-export interface CompatTool {
-  id: string;
-  name: string;
-  kind: 'proton' | 'wine';
-  path: string;
-}
-
-export interface CompatToolsView {
-  supported: boolean;
-  umu: string | null;
-  tools: CompatTool[];
-  automatic: string | null;
-  error: string | null;
-}
+// Generated from the Rust types (src-tauri, `cargo test`); see src/lib/generated.
+export type { CompatTool } from './generated/CompatTool';
+export type { CompatToolsView } from './generated/CompatToolsView';
+export type { ToolKind } from './generated/ToolKind';
 
 export type JobKind = 'install' | 'update' | 'verify';
 export type Phase = 'preparing' | 'verifying' | 'downloading' | 'finalizing';
@@ -410,11 +400,7 @@ export interface Settings {
   problem_reports: boolean;
 }
 
-export interface LanStatus {
-  sharing: boolean;
-  port: number | null;
-  error: string | null;
-}
+export type { LanStatus } from './generated/LanStatus';
 
 export type SettingsPatch = Partial<
   Pick<
