@@ -37,6 +37,7 @@ import type {
   ProblemEntry,
   ProblemsView,
 } from './types';
+import type { MoveFinished, MoveProgress, UsageView } from './usageTypes';
 
 export const ipc = {
   emulators: () => invoke<EmulatorView[]>('emulators_get'),
@@ -113,6 +114,10 @@ export const ipc = {
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
   /** Free bytes on the disk that holds the folder; null when unknown. */
   diskFree: (path: string) => invoke<number | null>('disk_free', { path }),
+  /** What each install takes and the free space per disk. Walks the install folders. */
+  diskUsage: () => invoke<UsageView>('disk_usage'),
+  /** Moves a game's folder into `parent`; progress comes as `moves:progress`. */
+  installMove: (gameId: string, parent: string) => invoke<void>('install_move', { gameId, parent }),
   quit: () => invoke<void>('quit_app'),
 
   /** Launched with `--tv` or Settings → Start in TV mode. */
@@ -155,6 +160,8 @@ interface EventMap {
   'tray:open-game': string;
   'uploads:progress': UploadProgress;
   'uploads:finished': UploadDone;
+  'moves:progress': MoveProgress;
+  'moves:finished': MoveFinished;
   /** An upload being prepared got its id from the server. */
   'uploads:changed': null;
   /** Another launch asked for TV mode (`--tv`). */

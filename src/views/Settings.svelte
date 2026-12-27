@@ -4,11 +4,13 @@
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
   import { enterTv } from '../tv/mode';
   import ProblemReports from '../components/ProblemReports.svelte';
+  import DiskUsage from '../components/DiskUsage.svelte';
   import type { CompatToolsView, EmulatorView, LanStatus, Settings, SettingsPatch } from '../lib/types';
 
   let settings = $state<Settings | null>(null);
   let compat = $state<CompatToolsView | null>(null);
   let confirmSignOut = $state(false);
+  let showUsage = $state(false);
 
   async function loadCompat() {
     compat = (await attempt(ipc.compatTools)) ?? null;
@@ -113,6 +115,19 @@
         </div>
         <input type="checkbox" checked={settings.beta} onchange={(e) => save({ beta: e.currentTarget.checked })} />
       </label>
+    </section>
+
+    <section>
+      <h3>Disk usage</h3>
+      {#if showUsage}
+        <DiskUsage />
+      {:else}
+        <p class="muted small hint">
+          See what each game takes, how much is free on each disk, and move a game to another drive without
+          downloading it again.
+        </p>
+        <button onclick={() => (showUsage = true)}>Show disk usage</button>
+      {/if}
     </section>
 
     {#if compat?.supported}

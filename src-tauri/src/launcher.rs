@@ -259,6 +259,7 @@ pub async fn launch(app: &AppHandle, game_id: &str, sync: bool) -> Result<Launch
 }
 
 fn check_can_launch(state: &AppState, game_id: &str) -> Result<()> {
+    crate::moves::ensure_not_moving(state, game_id)?;
     if state.running.is_running(game_id) {
         return Err(Error::invalid("The game is already running."));
     }
