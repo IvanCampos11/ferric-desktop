@@ -112,6 +112,8 @@ export const ipc = {
   problemSend: (id: string) => invoke<void>('problem_send', { id }),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
   quit: () => invoke<void>('quit_app'),
+  /** Asks where to save, then writes a redacted zip; the path, or null when cancelled. */
+  exportDiagnostics: () => invoke<string | null>('diagnostics_export'),
 
   /** Launched with `--tv` or Settings → Start in TV mode. */
   tvStart: () => invoke<boolean>('tv_start'),

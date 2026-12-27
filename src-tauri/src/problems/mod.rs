@@ -19,6 +19,7 @@
 //! Emits `problem:new` (an [`commands::EntryView`]) and `problems:changed`.
 
 pub mod commands;
+pub mod diagnostics;
 mod hints;
 mod redact;
 mod send;
