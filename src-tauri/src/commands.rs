@@ -24,6 +24,10 @@ use crate::{
     uploads,
 };
 
+pub mod playing;
+pub mod settings;
+pub mod upload;
+
 type St<'a> = State<'a, AppState>;
 
 // ---- App & session ----
@@ -394,95 +398,6 @@ pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> R
     Ok(())
 }
 
-// ---- Playing ----
-
-/// Syncs cloud saves (unless `skip_sync`), then starts the game. When local
-/// and cloud saves both changed, returns the conflict instead of launching;
-/// call `saves_resolve` and launch again.
-// `async` so it runs on the Tokio runtime: spawning a `tokio::process` child
-// from a sync command (the GTK main thread) panics and aborts the app.
-#[tauri::command]
-pub async fn launch_game(
-    app: AppHandle,
-    game_id: String,
-    skip_sync: Option<bool>,
-) -> Result<launcher::Launched> {
-    launcher::launch(&app, &game_id, !skip_sync.unwrap_or(false)).await
-}
-
-/// Cloud save status for the game page. Separate from `game_get` because it
-/// asks the server and hashes the save files; the page loads it afterwards.
-#[tauri::command]
-pub async fn saves_status(state: St<'_>, game_id: String) -> Result<cloudsaves::Status> {
-    Ok(cloudsaves::status(&state, &game_id).await)
-}
-
-#[tauri::command]
-pub async fn saves_restore(state: St<'_>, game_id: String, snapshot_id: String) -> Result<()> {
-    cloudsaves::restore_snapshot(&state, &game_id, &snapshot_id).await
-}
-
-#[tauri::command]
-pub async fn saves_resolve(state: St<'_>, game_id: String, keep: cloudsaves::Keep) -> Result<()> {
-    cloudsaves::resolve(&state, &game_id, keep).await
-}
-
-/// Local backups of a game's saves, taken before anything replaced them.
-#[tauri::command]
-pub fn saves_backups(state: St<'_>, game_id: String) -> Vec<cloudsaves::LocalBackup> {
-    cloudsaves::list_backups(&state, &game_id)
-}
-
-#[tauri::command]
-pub async fn saves_restore_backup(state: St<'_>, game_id: String, name: String) -> Result<()> {
-    cloudsaves::restore_backup(&state, &game_id, &name).await
-}
-
-#[tauri::command]
-pub fn open_save_backups(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
-    let dir = cloudsaves::backups_folder(&state, &game_id)?;
-    open_path(&app, &dir.display().to_string())
-}
-
-#[tauri::command]
-pub fn stop_game(state: St<'_>, game_id: String) -> bool {
-    state.running.stop(&game_id)
-}
-
-#[tauri::command]
-pub fn open_install_dir(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
-    let dir = state
-        .installs
-        .lock()
-        .get(&game_id)
-        .map(|r| r.install_dir.clone())
-        .ok_or_else(|| Error::invalid("The game isn't installed."))?;
-    open_path(&app, &dir.display().to_string())
-}
-
-/// Opens the folder for save location `index` (as listed by `game_get`).
-#[tauri::command]
-pub fn open_save_location(
-    app: AppHandle,
-    state: St<'_>,
-    game_id: String,
-    index: usize,
-) -> Result<()> {
-    let record = state.installs.lock().get(&game_id).cloned();
-    let game = match &record {
-        Some(r) => r.game.clone(),
-        None => cached_game(&state, &game_id)?,
-    };
-    let folder = saves::views(&game, &save_context(&state, &game, record.as_ref()))
-        .into_iter()
-        .nth(index)
-        .and_then(|s| s.folder)
-        .ok_or_else(|| {
-            Error::invalid("That save folder doesn't exist yet. Play the game first.")
-        })?;
-    open_path(&app, &folder)
-}
-
 // ---- Windows games on Linux ----
 
 #[derive(Serialize)]
@@ -550,113 +465,10 @@ pub fn open_prefix_dir(app: AppHandle, state: St<'_>, game_id: String) -> Result
 
 // ---- Settings ----
 
-#[tauri::command]
-pub fn settings_get(state: St<'_>) -> Settings {
-    state.settings()
-}
-
-#[tauri::command]
-pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> Result<Settings> {
-    let before = state.settings();
-    if let Some(on) = patch.start_with_system {
-        crate::autostart::set(&app, on)?;
-    }
-    let s = state.update_settings(|s| s.apply(patch))?;
-    if s.beta != before.beta {
-        let _ = app.emit("library:changed", ());
-    }
-    if (s.lan_share, s.lan_port) != (before.lan_share, before.lan_port) {
-        crate::lan::apply(&app);
-    }
-    if s.lan_share && !before.lan_share {
-        crate::lan::start_backfill(app.clone());
-    }
-    Ok(s)
-}
-
-/// Whether this PC is sharing games on the network, and on which port.
-#[tauri::command]
-pub fn lan_status(app: AppHandle) -> crate::lan::Status {
-    crate::lan::status(&app)
-}
-
 /// Shows a native folder picker. Returns `None` if the user cancelled.
 #[tauri::command]
 pub async fn pick_library_dir(app: AppHandle) -> Result<Option<String>> {
     pick_folder(&app).await
-}
-
-// ---- Uploads (admins only; the server answers 403 for everyone else) ----
-
-#[tauri::command]
-pub async fn upload_targets(state: St<'_>) -> Result<UploadTargets> {
-    state
-        .api()?
-        .upload_targets()
-        .await
-        .map_err(|e| unauthorized_guard(&state, e))
-}
-
-/// Shows a folder picker for the version to upload, then scans it.
-#[tauri::command]
-pub async fn upload_pick_dir(app: AppHandle) -> Result<Option<uploads::ScanSummary>> {
-    let Some(dir) = pick_folder(&app).await? else {
-        return Ok(None);
-    };
-    upload_scan(dir).await.map(Some)
-}
-
-/// Shows a file picker for a single console game image, then summarizes it.
-#[tauri::command]
-pub async fn upload_pick_file(app: AppHandle) -> Result<Option<uploads::ScanSummary>> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_file(move |p| {
-        let _ = tx.send(p);
-    });
-    let picked = rx.await.map_err(|e| Error::Internal(e.to_string()))?;
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-        return Ok(None);
-    };
-    tokio::task::spawn_blocking(move || uploads::summarize_file(&path).map(Some)).await?
-}
-
-/// Summarizes a folder: file count, size, platform guess, launch candidates.
-#[tauri::command]
-pub async fn upload_scan(dir: String) -> Result<uploads::ScanSummary> {
-    tokio::task::spawn_blocking(move || {
-        let dir = PathBuf::from(dir);
-        let files = uploads::scan(&dir)?;
-        Ok(uploads::summarize(&dir, &files))
-    })
-    .await?
-}
-
-#[tauri::command]
-pub async fn upload_start(app: AppHandle, request: uploads::StartRequest) -> Result<String> {
-    uploads::start(&app, request).await
-}
-
-#[tauri::command]
-pub async fn uploads_list(state: St<'_>) -> Result<Vec<uploads::UploadView>> {
-    uploads::list(&state)
-        .await
-        .map_err(|e| unauthorized_guard(&state, e))
-}
-
-#[tauri::command]
-pub fn upload_resume(app: AppHandle, id: String) -> Result<()> {
-    uploads::resume(&app, &id)
-}
-
-/// Stops sending; the upload stays on the server and can be resumed.
-#[tauri::command]
-pub fn upload_pause(state: St<'_>, id: String) {
-    state.uploads.pause(&id);
-}
-
-#[tauri::command]
-pub async fn upload_cancel(app: AppHandle, id: String) -> Result<()> {
-    uploads::cancel(&app, &id).await
 }
 
 // ---- Helpers ----
