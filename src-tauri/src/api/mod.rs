@@ -597,6 +597,9 @@ fn code_for_status(status: StatusCode) -> &'static str {
 }
 
 #[cfg(test)]
+mod contract_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
