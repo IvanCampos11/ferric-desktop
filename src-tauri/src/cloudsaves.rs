@@ -171,6 +171,10 @@ enum Enabled {
 /// fresh install only learns it from `/me`, and a launch must not skip the
 /// restore because the app hadn't asked yet.
 async fn ensure_enabled(state: &AppState) -> Enabled {
+    // The player turned cloud saves off on this PC (setup or Settings).
+    if !state.settings().cloud_saves {
+        return Enabled::No;
+    }
     if state.cloud.enabled() {
         return Enabled::Yes;
     }

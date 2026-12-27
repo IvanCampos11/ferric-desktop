@@ -408,6 +408,10 @@ export interface Settings {
   start_in_tv: boolean;
   /** Send problem reports to the server (when it takes them). */
   problem_reports: boolean;
+  /** Back up game saves to the server (when it takes them). */
+  cloud_saves: boolean;
+  /** The first-run setup was finished or skipped. */
+  setup_done: boolean;
 }
 
 export interface LanStatus {
@@ -435,6 +439,8 @@ export type SettingsPatch = Partial<
     | 'start_minimized'
     | 'start_in_tv'
     | 'problem_reports'
+    | 'cloud_saves'
+    | 'setup_done'
   >
 > & {
   /** A tool id, or '' for automatic. */

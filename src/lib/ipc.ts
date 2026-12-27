@@ -111,6 +111,8 @@ export const ipc = {
   /** Sends one report now (also with sending switched off). */
   problemSend: (id: string) => invoke<void>('problem_send', { id }),
   pickLibraryDir: () => invoke<string | null>('pick_library_dir'),
+  /** Free bytes on the disk that holds the folder; null when unknown. */
+  diskFree: (path: string) => invoke<number | null>('disk_free', { path }),
   quit: () => invoke<void>('quit_app'),
 
   /** Launched with `--tv` or Settings → Start in TV mode. */

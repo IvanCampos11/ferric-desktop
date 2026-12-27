@@ -5,6 +5,7 @@
   import Toasts from './components/Toasts.svelte';
   import ProblemNotice from './components/ProblemNotice.svelte';
   import Pair from './views/Pair.svelte';
+  import Setup from './views/Setup.svelte';
   import Library from './views/Library.svelte';
   import { bytes, eta, percent, phaseLabel } from './lib/format';
   import Downloads from './views/Downloads.svelte';
@@ -15,8 +16,14 @@
 
   let loading = $state(true);
 
+  // First run after pairing: library folder, runner check, cloud saves.
+  let setupNeeded = $state(false);
   async function loadSession() {
     app.session = (await attempt(ipc.session)) ?? null;
+    if (app.session?.signed_in) {
+      const s = await attempt(ipc.settings);
+      setupNeeded = !!s && !s.setup_done;
+    }
   }
 
   onMount(() => {
@@ -144,6 +151,8 @@
   <Pair onpaired={loadSession} serverUrl={app.session?.server_url ?? ''} />
 {:else if app.tv}
   <TvMode />
+{:else if setupNeeded}
+  <Setup ondone={() => (setupNeeded = false)} />
 {:else}
   <div class="shell">
     <header class="topbar">

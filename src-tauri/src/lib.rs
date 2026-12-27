@@ -7,6 +7,7 @@ mod autostart;
 mod cloudsaves;
 mod commands;
 mod compat;
+mod disk;
 mod downloads;
 mod emulators;
 mod error;
@@ -131,6 +132,7 @@ pub fn run() {
             commands::settings_update,
             commands::lan_status,
             commands::pick_library_dir,
+            disk::disk_free,
             problems::commands::problems_list,
             problems::commands::problem_send,
             emulators::emulators_get,

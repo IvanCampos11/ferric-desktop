@@ -331,6 +331,20 @@
     </section>
 
     <section>
+      <h3>Cloud saves</h3>
+      <label class="field">
+        <div>
+          <div>Back up game saves to the server</div>
+          <p class="muted small">
+            Saves follow you between computers. Off keeps them on this one only. Has no effect when the server
+            doesn't keep saves.
+          </p>
+        </div>
+        <input type="checkbox" checked={settings.cloud_saves} onchange={(e) => save({ cloud_saves: e.currentTarget.checked })} />
+      </label>
+    </section>
+
+    <section>
       <h3>Problem reports</h3>
       <ProblemReports sending={settings.problem_reports} onchange={(on) => save({ problem_reports: on })} />
     </section>
