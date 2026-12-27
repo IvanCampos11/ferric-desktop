@@ -143,6 +143,16 @@ pub async fn run(job: Job<'_>) -> Result<Manifest> {
     let manifest = job.api.manifest(job.version_id).await?.manifest;
     let plan = Arc::new(validate(manifest)?);
     check_cancel(job.cancel)?;
+    // Fail early, with the numbers, instead of halfway through.
+    if job.kind != Kind::Verify {
+        let needed = super::space::extra_bytes(job.dir, &plan.manifest, &plan.rel);
+        let what = if job.kind == Kind::Update {
+            "update"
+        } else {
+            "install"
+        };
+        crate::disk::ensure_room(job.dir, needed, what)?;
+    }
 
     let fresh = blocking({
         let (plan, dir) = (plan.clone(), job.dir.to_path_buf());
