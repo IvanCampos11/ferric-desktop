@@ -64,6 +64,7 @@ pub struct AppState {
     pub running: Running,
     pub uploads: crate::uploads::Uploads,
     pub cloud: crate::cloudsaves::CloudSaves,
+    pub moving: crate::moves::Moving,
     pub pairing: Mutex<Option<Pairing>>,
     /// Serializes access to the pending-playtime file.
     pub playtime_lock: tokio::sync::Mutex<()>,
@@ -89,6 +90,7 @@ impl AppState {
             running: Running::default(),
             uploads: Default::default(),
             cloud: crate::cloudsaves::CloudSaves::load(&paths.cloud_saves()),
+            moving: Default::default(),
             pairing: Mutex::new(None),
             playtime_lock: tokio::sync::Mutex::new(()),
             paths,

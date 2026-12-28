@@ -284,6 +284,7 @@ pub async fn install_game(
     if state.running.is_running(&game_id) {
         return Err(Error::invalid("Close the game before updating it."));
     }
+    crate::moves::ensure_not_moving(&state, &game_id)?;
     let game = fetch_game(&state, &game_id)
         .await
         .map_err(|e| unauthorized_guard(&state, e))?;
@@ -322,6 +323,7 @@ pub fn verify_game(app: AppHandle, state: St<'_>, game_id: String) -> Result<()>
     if state.running.is_running(&game_id) {
         return Err(Error::invalid("Close the game before verifying it."));
     }
+    crate::moves::ensure_not_moving(&state, &game_id)?;
     let record = state
         .installs
         .lock()
@@ -377,6 +379,7 @@ pub async fn quit_app(app: AppHandle) {
 
 #[tauri::command]
 pub async fn uninstall_game(app: AppHandle, state: St<'_>, game_id: String) -> Result<()> {
+    crate::moves::ensure_not_moving(&state, &game_id)?;
     if state.running.is_running(&game_id) {
         return Err(Error::invalid("Close the game before uninstalling it."));
     }

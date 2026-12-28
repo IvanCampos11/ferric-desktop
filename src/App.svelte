@@ -35,6 +35,10 @@
         else if (f.error) toast(`${f.title}: ${f.error}`, true);
       }),
       on('library:changed', () => app.libraryTick++),
+      on('moves:finished', (f) => {
+        if (!f.ok) toast(`Couldn't move ${f.title}: ${f.error ?? 'something went wrong'}`, true);
+        else toast(f.note ?? `${f.title} was moved.`, !!f.note);
+      }),
       on('session:expired', () => {
         signedOut();
         toast('This device was signed out. Pair it again to continue.', true);

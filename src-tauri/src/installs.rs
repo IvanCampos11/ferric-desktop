@@ -138,11 +138,11 @@ pub fn write_marker(dir: &Path, game_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn owned_by(dir: &Path, game_id: &str) -> bool {
+pub fn owned_by(dir: &Path, game_id: &str) -> bool {
     fs::read_to_string(dir.join(MARKER)).is_ok_and(|s| s.trim() == game_id)
 }
 
-fn is_empty_dir(dir: &Path) -> bool {
+pub fn is_empty_dir(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none())
 }
 

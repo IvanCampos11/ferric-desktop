@@ -19,6 +19,7 @@ mod installs;
 mod lan;
 mod launcher;
 mod library;
+mod moves;
 mod notify;
 mod pairing;
 mod paths;
@@ -33,6 +34,7 @@ mod tv;
 mod updates;
 mod updates_policy;
 mod uploads;
+mod usage;
 
 use tauri::Manager;
 
@@ -133,6 +135,8 @@ pub fn run() {
             commands::lan_status,
             commands::pick_library_dir,
             disk::disk_free,
+            usage::disk_usage,
+            moves::install_move,
             problems::commands::problems_list,
             problems::commands::problem_send,
             emulators::emulators_get,

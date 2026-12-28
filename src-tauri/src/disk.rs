@@ -36,6 +36,20 @@ fn free_space_of(_dir: &Path) -> Option<u64> {
     None
 }
 
+/// What a regular file really takes on disk: sparse files take less than
+/// their length.
+pub fn allocated_size(md: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        md.len().min(md.blocks().saturating_mul(512))
+    }
+    #[cfg(not(unix))]
+    {
+        md.len()
+    }
+}
+
 /// Room kept free on top of what the files need: the journal, temporary
 /// files and whatever else is writing at the same time. 2%, at least 256 MiB.
 pub fn headroom(needed: u64) -> u64 {
