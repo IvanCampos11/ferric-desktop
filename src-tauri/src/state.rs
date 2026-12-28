@@ -77,7 +77,7 @@ impl AppState {
             data: p.app_data_dir()?,
             cache: p.app_cache_dir()?,
         };
-        let settings: Settings = fsutil::read_json_or_default(&paths.settings());
+        let settings = Settings::load(&paths.settings());
         crate::emulators::set_overrides(settings.emulators.clone());
         let session = settings.server_url.as_deref().and_then(restore_session);
         Ok(Self {

@@ -1,10 +1,11 @@
 //! User settings, persisted as `settings.json` in the app config dir.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::fsutil;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -47,6 +48,11 @@ pub struct Settings {
     /// Send problem reports (a game that closed right after starting, a
     /// failed install...) to the server, when it takes them.
     pub problem_reports: bool,
+    /// Back up game saves to the server (when it takes them). Off keeps
+    /// saves on this PC only.
+    pub cloud_saves: bool,
+    /// The first-run setup after pairing was finished or skipped.
+    pub setup_done: bool,
 }
 
 impl Default for Settings {
@@ -71,6 +77,8 @@ impl Default for Settings {
             start_minimized: false,
             start_in_tv: false,
             problem_reports: true,
+            cloud_saves: true,
+            setup_done: false,
             emulators: Default::default(),
         }
     }
@@ -97,9 +105,22 @@ pub struct SettingsPatch {
     pub start_minimized: Option<bool>,
     pub start_in_tv: Option<bool>,
     pub problem_reports: Option<bool>,
+    pub cloud_saves: Option<bool>,
+    pub setup_done: Option<bool>,
 }
 
 impl Settings {
+    /// Reads `settings.json`. A file written before the first-run setup
+    /// existed belongs to someone who is already set up: it counts as done.
+    pub fn load(path: &Path) -> Self {
+        let mut s: Settings = fsutil::read_json_or_default(path);
+        if !s.setup_done {
+            let raw: serde_json::Value = fsutil::read_json_or_default(path);
+            s.setup_done = predates_setup(&raw);
+        }
+        s
+    }
+
     pub fn apply(&mut self, patch: SettingsPatch) -> Result<()> {
         if let Some(dir) = patch.library_dir {
             let dir = PathBuf::from(dir.trim());
@@ -167,6 +188,12 @@ impl Settings {
         if let Some(v) = patch.problem_reports {
             self.problem_reports = v;
         }
+        if let Some(v) = patch.cloud_saves {
+            self.cloud_saves = v;
+        }
+        if let Some(v) = patch.setup_done {
+            self.setup_done = v;
+        }
         if let Some(tool) = patch.compat_tool {
             self.compat_tool = Some(tool).filter(|t| !t.is_empty());
         }
@@ -182,4 +209,44 @@ fn default_device_name() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
     host.unwrap_or_else(|| format!("{} PC", crate::library::host_platform()))
+}
+
+/// A paired install whose settings were saved before `setup_done` existed.
+fn predates_setup(raw: &serde_json::Value) -> bool {
+    raw.get("server_url")
+        .is_some_and(serde_json::Value::is_string)
+        && raw.get("setup_done").is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_installs_skip_the_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"server_url":"https://games.example.org"}"#).unwrap();
+        assert!(Settings::load(&path).setup_done);
+    }
+
+    #[test]
+    fn new_installs_get_the_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert!(!Settings::load(&path).setup_done);
+        std::fs::write(
+            &path,
+            r#"{"server_url":"https://games.example.org","setup_done":false}"#,
+        )
+        .unwrap();
+        assert!(!Settings::load(&path).setup_done);
+        std::fs::write(&path, r#"{"library_dir":"/games"}"#).unwrap();
+        assert!(!Settings::load(&path).setup_done);
+    }
+
+    #[test]
+    fn cloud_saves_default_on() {
+        assert!(Settings::default().cloud_saves);
+    }
 }

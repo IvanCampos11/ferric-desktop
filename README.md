@@ -267,12 +267,13 @@ src-tauri/src/
   artwork.rs       ferric:// protocol: authenticated, cached cover/banner images
   paths.rs         Validation for every server-supplied path
   fsutil.rs        Atomic JSON writes, positional writes, range hashing
+  disk.rs          Free space on the disk that holds a folder
 
 src/
   lib/ipc.ts       Typed wrappers for every command and event
   lib/types.ts     TypeScript mirrors of the Rust types
   lib/state.svelte.ts  Global UI state, toasts, artwork URLs
-  views/           Pair, Library, GameDetail, Downloads, Settings
+  views/           Pair, Setup (first run), Library, GameDetail, Downloads, Settings
   tv/              TV mode: screens, gamepad polling, spatial focus (spatial.ts)
 
 tests/             Node tests for the UI's pure logic (npm test)

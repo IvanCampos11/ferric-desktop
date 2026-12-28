@@ -245,7 +245,7 @@ pub async fn status(state: &AppState, game_id: &str) -> Status {
         local_modified_at: None,
         backups,
     };
-    if !state.cloud.enabled() {
+    if !state.cloud.enabled() || !state.settings().cloud_saves {
         return status("disabled");
     }
     let Ok((_, ctx, locs)) = context(state, game_id) else {
