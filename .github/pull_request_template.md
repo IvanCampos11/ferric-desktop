@@ -21,3 +21,14 @@ Labels decide where it goes:
 ## Upgrade notes
 
 <!-- Anything people must do when upgrading: renamed settings, migrations, breaking changes. Leave empty if none. -->
+
+## Checklist
+
+<!-- Delete lines that don't apply. See docs/ARCHITECTURE.md. -->
+
+- [ ] Refactors and features are in separate PRs; a refactor says "no behaviour change"
+- [ ] No file grows past ~600 lines (split first, in its own PR)
+- [ ] New commands are in `lib.rs` and `src/lib/ipc.ts`, and `src/lib/generated` is current
+- [ ] Features that need the server check a capability first, with a fixture in `src-tauri/fixtures/api/`
+- [ ] New game runners implement `Runner`; new settings have defaults
+- [ ] Tests added or updated
