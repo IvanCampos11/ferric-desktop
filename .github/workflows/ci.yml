@@ -104,3 +104,6 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: src-tauri
+          # The action doesn't read src-tauri/.cargo/audit.toml; keep this
+          # list in sync with it (the reason for each entry is there).
+          ignore: RUSTSEC-2026-0724
