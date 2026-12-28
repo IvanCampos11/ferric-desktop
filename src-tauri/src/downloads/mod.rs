@@ -12,6 +12,7 @@ pub(crate) mod engine;
 mod journal;
 #[cfg(test)]
 mod queue_tests;
+mod space;
 mod transfer;
 
 use std::{
