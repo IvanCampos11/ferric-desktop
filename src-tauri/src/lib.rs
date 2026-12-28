@@ -139,6 +139,7 @@ pub fn run() {
             moves::install_move,
             problems::commands::problems_list,
             problems::commands::problem_send,
+            problems::diagnostics::diagnostics_export,
             emulators::emulators_get,
             emulators::emulator_pick,
             import::import_candidates,

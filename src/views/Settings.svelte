@@ -60,6 +60,14 @@
     if (dir) await save({ library_dir: dir });
   }
 
+  let exporting = $state(false);
+  async function exportDiagnostics() {
+    exporting = true;
+    const path = await attempt(ipc.exportDiagnostics);
+    exporting = false;
+    if (path) toast(`Saved ${path}`);
+  }
+
   let checking = $state(false);
   let checkResult = $state<string | null>(null);
 
@@ -362,6 +370,20 @@
     <section>
       <h3>Problem reports</h3>
       <ProblemReports sending={settings.problem_reports} onchange={(on) => save({ problem_reports: on })} />
+    </section>
+
+    <section>
+      <h3>Diagnostics</h3>
+      <div class="field">
+        <div>
+          <div>Export diagnostics</div>
+          <p class="muted small">
+            Saves a zip with the app log, versions, settings and recent problems to attach to a bug report. Home
+            folder, user and device names and tokens are removed first. Look it over before you share it.
+          </p>
+        </div>
+        <button onclick={exportDiagnostics} disabled={exporting}>{exporting ? 'Exporting…' : 'Export…'}</button>
+      </div>
     </section>
 
     <section>
