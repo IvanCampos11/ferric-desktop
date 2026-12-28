@@ -271,7 +271,8 @@ src-tauri/src/
 
 src/
   lib/ipc.ts       Typed wrappers for every command and event
-  lib/types.ts     TypeScript mirrors of the Rust types
+  lib/types.ts     TypeScript mirrors of the Rust types (some re-exported from lib/generated)
+  lib/generated/   Types generated from the Rust IPC types with ts-rs; don't edit by hand
   lib/state.svelte.ts  Global UI state, toasts, artwork URLs
   views/           Pair, Setup (first run), Library, GameDetail, Downloads, Settings
   tv/              TV mode: screens, gamepad polling, spatial focus (spatial.ts)
@@ -282,6 +283,14 @@ tests/             Node tests for the UI's pure logic (npm test)
 **Adding a feature** usually means: write the logic in a Rust module, expose it in
 `commands.rs` and register it in `lib.rs`, add a wrapper in `src/lib/ipc.ts`,
 then call it from a view.
+
+**Generated types.** Types that cross the IPC boundary are moving from hand-written
+interfaces in `src/lib/types.ts` to types generated from the Rust structs with
+[ts-rs](https://github.com/Aleph-Alpha/ts-rs). To move one: derive `ts_rs::TS` and add
+`#[ts(export)]` next to its `Serialize`, run `cargo test` in `src-tauri` (it writes
+`src/lib/generated/`), commit the output and re-export the type from `types.ts`. CI
+fails when the committed files differ from what `cargo test` writes. `u64`/`i64` fields
+become `bigint`, so mark them `#[ts(type = "number")]`.
 
 **Events** (Rust → UI): `downloads:progress`, `downloads:finished`,
 `library:changed` (refetch), `session:expired`, `pair:finished`, `game:error`,

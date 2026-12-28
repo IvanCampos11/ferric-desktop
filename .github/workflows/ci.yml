@@ -77,6 +77,15 @@ jobs:
           workspaces: src-tauri
       - run: mkdir -p dist && touch dist/index.html
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      # The tests write src/lib/generated (TypeScript types from the Rust IPC
+      # types); what's committed must match.
+      - name: Generated TypeScript types are current
+        run: |
+          git add -N -A -- src src-tauri
+          if ! git diff --exit-code -- src src-tauri; then
+            echo "::error::src/lib/generated is out of date. Run cargo test in src-tauri and commit the result."
+            exit 1
+          fi
 
   audit:
     name: Security audit

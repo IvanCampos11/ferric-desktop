@@ -488,7 +488,8 @@ pub fn open_save_location(
 
 // ---- Windows games on Linux ----
 
-#[derive(Serialize)]
+#[derive(Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct CompatToolsView {
     /// False on Windows/macOS, where games only run natively.
     supported: bool,

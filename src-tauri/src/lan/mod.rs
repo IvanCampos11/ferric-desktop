@@ -55,7 +55,8 @@ impl Default for Lan {
 }
 
 /// For Settings: whether sharing runs and on which port.
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, ts_rs::TS)]
+#[ts(export, rename = "LanStatus")]
 pub struct Status {
     pub sharing: bool,
     pub port: Option<u16>,
