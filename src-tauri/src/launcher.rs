@@ -28,6 +28,7 @@ use crate::{
     error::{Error, Result},
     fsutil,
     installs::InstallRecord,
+    launch_options::{self, Prepared},
     problems::{self, Kind, Problem},
     sessions,
     state::AppState,
@@ -37,7 +38,7 @@ mod command;
 mod runner;
 
 use command::parse_command;
-pub(crate) use command::split_command;
+pub(crate) use command::{split_command, split_words};
 use runner::{Compat, Emulator, Native, Program, Runner};
 
 const MAX_SESSION_SECS: u64 = 7 * 24 * 60 * 60;
@@ -131,7 +132,7 @@ impl Plan {
     }
 
     /// Builds the command for a `launch_command`/`setup_command` line.
-    fn command(&self, line: &str) -> Result<Command> {
+    fn command(&self, line: &str, options: &Prepared) -> Result<Command> {
         let (exe, args) = parse_command(&self.dir, line)?;
         if !exe.exists() {
             return Err(Error::invalid(format!(
@@ -139,11 +140,16 @@ impl Plan {
                 exe.strip_prefix(&self.dir).unwrap_or(&exe).display()
             )));
         }
-        let mut cmd = self.runner.command(Program {
+        let cmd = self.runner.command(Program {
             dir: &self.dir,
             exe: &exe,
             args,
+            extra: options.args.clone(),
         })?;
+        let mut cmd = options.wrap(cmd);
+        // Before the player's variables, which it must not undo.
+        crate::hostenv::apply(&mut cmd);
+        options.set_env(&mut cmd);
         cmd.stdin(Stdio::null());
         // Inherited by everything the game starts, so it can be found later.
         cmd.env(crate::sessions::ENV_GAME_ID, &self.game_id);
@@ -306,13 +312,16 @@ fn spawn_game(
 ) -> Result<()> {
     let game_id = record.game.id.as_str();
     let plan = Plan::new(state, record, version)?;
-    let game_cmd = plan.command(launch)?;
+    // For the game only: the setup program runs without them.
+    let options =
+        launch_options::load(&state.paths.data, game_id).prepare(launch_options::find_tool)?;
+    let game_cmd = plan.command(launch, &options)?;
     let setup_cmd = match version
         .setup_command
         .as_deref()
         .filter(|s| record.needs_setup && !s.trim().is_empty())
     {
-        Some(s) => Some(plan.command(s)?),
+        Some(s) => Some(plan.command(s, &Prepared::default())?),
         None => None,
     };
 
@@ -449,7 +458,6 @@ async fn wait(child: &mut Child, stop: &CancellationToken) -> Result<ExitStatus>
 }
 
 fn spawn(cmd: &mut Command, what: &str) -> Result<Child> {
-    crate::hostenv::apply(cmd);
     cmd.spawn()
         .map_err(|e| Error::invalid(format!("Couldn't start {what}: {e}")))
 }

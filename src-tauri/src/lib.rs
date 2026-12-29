@@ -18,6 +18,7 @@ mod hostenv;
 mod import;
 mod installs;
 mod lan;
+mod launch_options;
 mod launcher;
 mod library;
 mod library_order;
@@ -127,6 +128,8 @@ pub fn run() {
             commands::playing::stop_game,
             commands::playing::open_install_dir,
             commands::playing::open_save_location,
+            launch_options::commands::launch_options_get,
+            launch_options::commands::launch_options_set,
             commands::compat_tools,
             commands::set_game_compat_tool,
             commands::open_prefix_dir,

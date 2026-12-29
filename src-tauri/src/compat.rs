@@ -396,7 +396,7 @@ fn existing_unique(paths: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-fn find_in_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_in_path(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|d| d.join(name))
         .find(|p| is_executable(p))
