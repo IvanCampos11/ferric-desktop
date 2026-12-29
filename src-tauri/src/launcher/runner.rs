@@ -21,6 +21,8 @@ pub(super) struct Program<'a> {
     /// The program, already checked to exist.
     pub exe: &'a Path,
     pub args: Vec<String>,
+    /// The player's own arguments, for after everything else.
+    pub extra: Vec<String>,
 }
 
 pub(super) trait Runner: Send + Sync {
@@ -48,7 +50,9 @@ pub(super) struct Native;
 
 impl Runner for Native {
     fn command(&self, p: Program<'_>) -> Result<Command> {
-        Ok(native_command(p.dir, p.exe, p.args))
+        let mut c = native_command(p.dir, p.exe, p.args);
+        c.args(p.extra);
+        Ok(c)
     }
 
     fn info(&self) -> (String, Option<String>) {
@@ -64,7 +68,8 @@ pub(super) struct Emulator {
 impl Runner for Emulator {
     fn command(&self, p: Program<'_>) -> Result<Command> {
         let mut c = crate::emulators::command(&self.system, p.exe)?;
-        c.current_dir(p.dir);
+        // The version's arguments are for the game, not the emulator.
+        c.current_dir(p.dir).args(p.extra);
         Ok(c)
     }
 
@@ -86,7 +91,7 @@ impl Runner for Compat {
             &self.tool,
             compat::Launch {
                 exe: p.exe,
-                args: p.args,
+                args: [p.args, p.extra].concat(),
                 // Windows games expect to start in their own folder.
                 cwd: p.exe.parent().unwrap_or(p.dir),
                 prefix_root: &self.prefix,
@@ -121,6 +126,22 @@ mod tests {
         };
         assert!(emu.prefix().is_none());
         assert!(emu.prefix_server("-k").is_none());
+    }
+
+    #[test]
+    fn extra_arguments_follow_the_versions() {
+        let cmd = Native
+            .command(Program {
+                dir: Path::new("/games/x"),
+                exe: Path::new("/games/x/game"),
+                args: vec!["-a".into()],
+                extra: vec!["two words".into()],
+            })
+            .unwrap();
+        assert_eq!(
+            cmd.as_std().get_args().collect::<Vec<_>>(),
+            ["-a", "two words"]
+        );
     }
 
     #[test]

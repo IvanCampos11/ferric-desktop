@@ -39,6 +39,15 @@ builds work, but only run native games.
   The setup command runs on first launch. Playtime is reported per
   session (queued while offline) and the game page shows the server's totals
   across all your devices.
+- **Launch options**, per game, on its page: extra arguments, environment
+  variables and, on Linux, MangoHud and GameMode (when `mangohud` /
+  `gamemoderun` are on `PATH`; if one disappears, the game starts without it).
+  No shell is involved: arguments are split at spaces, with `"..."` or `'...'`
+  to keep spaces together and backslashes left as they are. Variables are one
+  `NAME=value` per line, the value taken literally. They apply however the game
+  is started (window, tray, TV mode), natively, through Proton/Wine or with an
+  emulator (Flatpak emulators don't get MangoHud or GameMode), but not to the
+  setup command. They stay on this PC.
 - **Cloud saves** (when the server enables them). Saves sync before each launch
   and upload after the game exits. If they changed on two devices, you pick
   which to keep. Local saves are backed up before a cloud version replaces
@@ -260,6 +269,7 @@ src-tauri/src/
   installs.rs      installs.json + install-folder ownership markers
   uploads.rs       Admin uploads: server-identical manifest, missing-blob sending, resume
   launcher.rs      Launch/stop games (native or through compat), setup command, playtime
+  launch_options/  Per-game arguments, variables, MangoHud and GameMode
   playtime.rs      Adds a finished session to the cached playtime until the next refresh
   notify.rs        Desktop notifications while the window is in the background
   tray.rs          Tray icon and menu, hide-on-close, Quit
@@ -306,6 +316,7 @@ become `bigint`, so mark them `#[ts(type = "number")]`.
 | What | Where |
 |---|---|
 | Settings | `<config dir>/dev.ferric.desktop/settings.json` |
+| Launch options per game | `<data dir>/dev.ferric.desktop/launch_options.json` |
 | Installed games, library cache, queued playtime, resume journals | `<data dir>/dev.ferric.desktop/` |
 | Artwork cache | `<cache dir>/dev.ferric.desktop/artwork/` |
 | Wine/Proton prefixes (one per Windows game; holds its saves) | `<data dir>/dev.ferric.desktop/prefixes/<slug>-<hash>/pfx` |

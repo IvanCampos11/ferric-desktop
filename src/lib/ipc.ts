@@ -13,6 +13,8 @@ import type {
   DownloadFinished,
   DownloadsView,
   LanStatus,
+  LaunchOptions,
+  LaunchOptionsView,
   GameDetail,
   Launched,
   LocalBackup,
@@ -101,6 +103,10 @@ export const ipc = {
   openInstallDir: (gameId: string) => invoke<void>('open_install_dir', { gameId }),
   openSaveLocation: (gameId: string, index: number) =>
     invoke<void>('open_save_location', { gameId, index }),
+
+  launchOptions: (gameId: string) => invoke<LaunchOptionsView>('launch_options_get', { gameId }),
+  setLaunchOptions: (gameId: string, options: LaunchOptions) =>
+    invoke<void>('launch_options_set', { gameId, options }),
 
   compatTools: () => invoke<CompatToolsView>('compat_tools'),
   setGameCompatTool: (gameId: string, tool: string | null) =>

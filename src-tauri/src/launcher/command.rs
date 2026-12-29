@@ -62,11 +62,12 @@ pub(crate) fn split_command(
     if program.is_empty() {
         return None;
     }
-    Some((program, split_args(rest)))
+    Some((program, split_words(rest).0))
 }
 
 /// Whitespace-separated words; `"..."` or `'...'` keeps spaces inside one.
-fn split_args(s: &str) -> Vec<String> {
+/// Also returns the quote left open at the end, if any.
+pub(crate) fn split_words(s: &str) -> (Vec<String>, Option<char>) {
     let mut args = Vec::new();
     let mut word: Option<String> = None;
     let mut quote = None;
@@ -83,7 +84,7 @@ fn split_args(s: &str) -> Vec<String> {
         }
     }
     args.extend(word);
-    args
+    (args, quote)
 }
 
 pub(super) fn native_command(dir: &Path, program: &Path, args: Vec<String>) -> Command {

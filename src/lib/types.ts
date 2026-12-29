@@ -410,6 +410,8 @@ export interface Settings {
 }
 
 export type { LanStatus } from './generated/LanStatus';
+export type { LaunchOptions } from './generated/LaunchOptions';
+export type { LaunchOptionsView } from './generated/LaunchOptionsView';
 
 export type SettingsPatch = Partial<
   Pick<

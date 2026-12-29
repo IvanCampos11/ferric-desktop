@@ -7,6 +7,7 @@
   import ProgressBar from '../components/ProgressBar.svelte';
   import ImportDialog from '../components/ImportDialog.svelte';
   import CollectionButtons from '../components/CollectionButtons.svelte';
+  import LaunchOptions from '../components/LaunchOptions.svelte';
 
   let { gameId }: { gameId: string } = $props();
 
@@ -337,6 +338,10 @@
             </div>
             <p class="muted small">The first launch sets up a Windows environment for this game, which can take a minute. Uninstalling keeps it, because your saves live there.</p>
           </div>
+        {/if}
+
+        {#if entry.installed}
+          <LaunchOptions {gameId} />
         {/if}
 
         {#if detail.saves.length}
