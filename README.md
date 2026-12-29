@@ -13,6 +13,10 @@ builds work, but only run native games.
   password, and the token is stored in the OS keychain.
 - **Library.** Cover art, search, and offline mode. Installed games still play when
   the server is down.
+- **Favourites and collections** (when the server has them). Favourites stay at
+  the top of the sidebar, you can group games into your own collections, and
+  both follow you to your other devices. Changes made offline are sent later.
+  Sort the library by name, recently played, recently added, size or playtime.
 - **Fast, safe downloads.** Chunks download in parallel and each SHA-256 is checked
   before it's written. Downloads pause and resume, and survive a crash or reboot.
 - **Delta updates.** Only changed chunks are downloaded.
@@ -93,7 +97,7 @@ builds work, but only run native games.
   AppIndicator extension; without it, start Ferric again from the app menu to
   bring the window back.
 - **TV mode.** A fullscreen library for a TV, Steam Deck or handheld, driven
-  with a controller or the keyboard: big cover rows (Recently played,
+  with a controller or the keyboard: big cover rows (Favourites, Recently played,
   Installed, All games, Consoles), a game page with Play / Install / Update /
   Uninstall and download progress, and a Start menu with downloads, *Start in
   TV mode* and *Exit TV mode*. Open it with the *TV mode* button at the top,

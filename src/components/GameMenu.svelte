@@ -6,6 +6,7 @@
   import { app, attempt, openGame, toast } from '../lib/state.svelte';
   import { titleOf } from '../lib/librarySort';
   import type { GameEntry } from '../lib/types';
+  import CollectionMenuItems from './CollectionMenuItems.svelte';
 
   let { entry, x, y, onclose }: { entry: GameEntry; x: number; y: number; onclose: () => void } = $props();
 
@@ -108,6 +109,9 @@
   {/if}
   {#if entry.installed}
     <button role="menuitem" disabled={busy} onclick={() => act(() => attempt(() => ipc.verify(id)))}>Verify files</button>
+  {/if}
+  <CollectionMenuItems gameId={id} onpick={onclose} />
+  {#if entry.installed}
     <hr />
     {#if confirmUninstall}
       <button role="menuitem" class="danger" onclick={() => act(uninstall)}>Really uninstall?</button>
@@ -131,6 +135,8 @@
     position: fixed;
     z-index: 20;
     min-width: 200px;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     padding: 4px;
     display: grid;
     background: var(--surface-2);

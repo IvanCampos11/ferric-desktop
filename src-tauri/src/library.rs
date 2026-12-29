@@ -8,6 +8,7 @@ use crate::{
     compat,
     downloads::DlState,
     installs::InstallRecord,
+    library_order::SortRanks,
 };
 
 pub fn host_platform() -> &'static str {
@@ -125,6 +126,8 @@ pub struct GameEntry {
     pub added_at: Option<String>,
     /// Size of the installed build, else of the one `install` would pick.
     pub size: u64,
+    /// Places in the sort orders; filled in for the library list.
+    pub ranks: SortRanks,
 }
 
 #[derive(Debug, Serialize)]
@@ -184,6 +187,7 @@ pub fn build_entry(
         installed,
         compat,
         size,
+        ranks: SortRanks::default(),
     }
 }
 

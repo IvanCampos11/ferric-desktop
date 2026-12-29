@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, path::PathBuf};
 
 use serde::de::DeserializeOwned;
 
-use super::*;
+use super::{collections::CollectionList, *};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/api")
@@ -24,7 +24,9 @@ fn load<T: DeserializeOwned>(name: &str) -> T {
 }
 
 /// Every fixture the tests below look at.
-const COVERED: [&str; 25] = [
+const COVERED: [&str; 27] = [
+    "collection",
+    "collections",
     "delta",
     "error_not_found",
     "error_unauthorized",
@@ -66,12 +68,26 @@ fn every_fixture_is_covered() {
 }
 
 #[test]
+fn collections() {
+    let list: CollectionList = load("collections");
+    assert_eq!(list.collections[0].id, crate::collections::FAVOURITES);
+    assert!(list.collections.iter().all(|c| !c.name.is_empty()));
+    assert!(!list.collections[0].game_ids.is_empty());
+    assert!(list.limits.max_name_length > 0);
+
+    let one: Collection = load("collection");
+    assert!(!one.id.is_empty() && !one.name.is_empty());
+    assert!(!one.game_ids.is_empty());
+}
+
+#[test]
 fn me() {
     let me: Me = load("me");
     let server = me.server.expect("server block");
     assert!(server.api_version.is_some());
     let caps = server.capabilities.expect("capabilities");
     assert!(caps.iter().any(|c| c == "library"), "{caps:?}");
+    assert!(caps.iter().any(|c| c == cap::COLLECTIONS), "{caps:?}");
     assert!(server.max_save_snapshot_bytes > 0);
     assert!(me.client.expect("client block").id.is_some());
 }
