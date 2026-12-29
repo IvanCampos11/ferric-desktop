@@ -45,28 +45,65 @@ const MAX_SESSION_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// Running games, keyed by game id. The token stops the game.
 #[derive(Default)]
-pub struct Running(Mutex<HashMap<String, CancellationToken>>);
+pub struct Running {
+    games: Mutex<HashMap<String, CancellationToken>>,
+    /// Games between "Play" and their process starting (saves are syncing).
+    launching: Mutex<Vec<String>>,
+}
+
+/// Marks a game as launching until dropped.
+struct Launching<'a>(&'a Running, String);
+
+impl Drop for Launching<'_> {
+    fn drop(&mut self) {
+        let mut launching = self.0.launching.lock();
+        if let Some(i) = launching.iter().position(|g| *g == self.1) {
+            launching.swap_remove(i);
+        }
+    }
+}
 
 impl Running {
+    fn launching(&self, game_id: &str) -> Launching<'_> {
+        self.launching.lock().push(game_id.to_string());
+        Launching(self, game_id.to_string())
+    }
+
+    pub fn is_launching(&self, game_id: &str) -> bool {
+        self.launching.lock().iter().any(|g| g == game_id)
+    }
+
+    pub fn any_launching(&self) -> bool {
+        !self.launching.lock().is_empty()
+    }
+
+    /// Runs `f` unless the game is launching or running, and keeps a launch
+    /// from starting meanwhile.
+    pub fn unless_in_use<T>(&self, game_id: &str, f: impl FnOnce() -> T) -> Option<T> {
+        let launching = self.launching.lock();
+        let in_use = launching.iter().any(|g| g == game_id) || self.is_running(game_id);
+        (!in_use).then(f)
+    }
+
     pub fn insert(&self, game_id: &str, stop: CancellationToken) {
-        self.0.lock().insert(game_id.to_string(), stop);
+        self.games.lock().insert(game_id.to_string(), stop);
     }
 
     pub fn remove(&self, game_id: &str) {
-        self.0.lock().remove(game_id);
+        self.games.lock().remove(game_id);
     }
 
     pub fn is_running(&self, game_id: &str) -> bool {
-        self.0.lock().contains_key(game_id)
+        self.games.lock().contains_key(game_id)
     }
 
     /// Whether any game is running.
     pub fn any(&self) -> bool {
-        !self.0.lock().is_empty()
+        !self.games.lock().is_empty()
     }
 
     pub fn stop(&self, game_id: &str) -> bool {
-        self.0
+        self.games
             .lock()
             .get(game_id)
             .map(CancellationToken::cancel)
@@ -233,6 +270,8 @@ pub struct Launched {
 /// Syncs cloud saves (when `sync`), then starts the game.
 pub async fn launch(app: &AppHandle, game_id: &str, sync: bool) -> Result<Launched> {
     let state = app.state::<AppState>();
+    // Before the check, so an automatic update can't slip in after it.
+    let _launching = state.running.launching(game_id);
     check_can_launch(&state, game_id)?;
     let mut notice = None;
     if sync {

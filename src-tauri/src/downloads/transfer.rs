@@ -137,6 +137,18 @@ pub async fn download(d: Download<'_>, todo: Vec<Unit>) -> Result<()> {
             _ = stop.cancelled() => break,
         };
         let (mem, conn) = (mem.expect("never closed"), conn.expect("never closed"));
+        // A speed limit (which can change mid-download) allows fewer at once.
+        while set.len() >= d.progress.limit().connections(d.max_parallel.clamp(1, 32)) {
+            let Some(r) = set.join_next().await else {
+                break;
+            };
+            if let Err(e) = r.map_err(Error::from).and_then(|r| r) {
+                note(e, &stop);
+            }
+        }
+        if stop.is_cancelled() {
+            break;
+        }
         let fetcher = Fetcher {
             api: d.api.clone(),
             version_id: d.version_id.to_string(),
@@ -230,6 +242,7 @@ impl Fetcher {
         let mut network_failures = 0;
         let mut storage_failures = 0;
         let mut hash_failures = 0;
+        let mut failed_at = 0;
         loop {
             match self.fetch_into(&mut buf, &mut hasher).await {
                 Ok(()) => {
@@ -260,6 +273,12 @@ impl Fetcher {
                     }
                 }
                 Err(e) if e.is_retryable() && network_failures < MAX_NETWORK_RETRIES => {
+                    // Under a speed limit a sender may give up on a slow
+                    // connection; that's not failing while data still arrives.
+                    if self.progress.limit().rate() > 0 && buf.len() > failed_at {
+                        network_failures = 0;
+                    }
+                    failed_at = buf.len();
                     network_failures += 1;
                     let delay = Duration::from_secs((1 << network_failures).min(8));
                     log::warn!(
@@ -351,6 +370,10 @@ impl Fetcher {
             hasher.update(&bytes);
             buf.extend_from_slice(&bytes);
             self.progress.add(bytes.len() as u64);
+            tokio::select! {
+                _ = self.progress.limit().take(bytes.len() as u64) => {}
+                _ = self.cancel.cancelled() => return Err(Error::Cancelled),
+            }
         }
         if buf.len() as u64 != self.len {
             return Err(Error::Transient("connection closed early".into()));

@@ -30,6 +30,20 @@ builds work, but only run native games.
   upload speed limit and a fixed port for sharing. Firewalls need to allow UDP
   47652 (finding PCs) and the sharing TCP port in both directions.
 - **Verify / repair.** Every file is re-hashed and bad chunks are re-downloaded.
+- **Automatic game updates** (off by default; Settings → Game updates, or per
+  game on its page), optionally only between two times of day, which may cross
+  midnight. They do exactly what **Update** does, so files the new version
+  drops are deleted and, when the server can't say what changed, every file
+  that isn't part of the game (mods too); saves in known save locations are
+  kept. One game at a time, and only while nothing else is downloading or
+  uploading and no game is running. Pinned and rolled-back versions,
+  unfinished downloads, unsettled cloud saves, older versions and other
+  platforms' builds are left alone, and a version you paused or removed, or
+  that failed, isn't started again on its own. An update already under way
+  finishes even if the window closes.
+- **Download speed limit** (Settings → Library), for server and LAN downloads
+  together; 0 is no limit, the lowest limit is 64 KB/s, and changes apply to
+  the running download.
 - **Beta channel opt-in and rollback** to any older version. Picking an older
   version pins it.
 - **Play.** Ferric keeps track of a running game even if you close and
@@ -248,6 +262,7 @@ src-tauri/src/
   lib.rs           App setup: plugins, the ferric:// protocol, the command list
   commands.rs      Every command the UI can call (thin; mirrors src/lib/ipc.ts)
   state.rs         AppState: settings, session, install DB, queue; file locations
+  auto_update/     Which installed games update on their own, and when
   api/             HTTP client and wire types for /api/v1/client
   pairing.rs       Pair flow: start, poll in background, save token
   auth.rs          OS keychain read/write
@@ -257,6 +272,7 @@ src-tauri/src/
     mod.rs         Queue + worker, progress events, choosing install/update/verify
     engine.rs      The install/update/verify/repair routine (read its header)
     transfer.rs    Download pipeline: parallel fetchers → parallel disk writers
+    limit.rs       The download speed limit
     journal.rs     Resume journal of verified chunks
     e2e_tests.rs   Engine tests against a mock server
   lan/
@@ -317,6 +333,7 @@ become `bigint`, so mark them `#[ts(type = "number")]`.
 |---|---|
 | Settings | `<config dir>/dev.ferric.desktop/settings.json` |
 | Launch options per game | `<data dir>/dev.ferric.desktop/launch_options.json` |
+| Automatic update choice per game, and versions not to retry | `<data dir>/dev.ferric.desktop/auto_update.json` |
 | Installed games, library cache, queued playtime, resume journals | `<data dir>/dev.ferric.desktop/` |
 | Artwork cache | `<cache dir>/dev.ferric.desktop/artwork/` |
 | Wine/Proton prefixes (one per Windows game; holds its saves) | `<data dir>/dev.ferric.desktop/prefixes/<slug>-<hash>/pfx` |

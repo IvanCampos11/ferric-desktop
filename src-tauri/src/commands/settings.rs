@@ -14,6 +14,7 @@ pub fn settings_update(app: AppHandle, state: St<'_>, patch: SettingsPatch) -> R
         crate::autostart::set(&app, on)?;
     }
     let s = state.update_settings(|s| s.apply(patch))?;
+    state.downloads.limit.set(s.download_limit);
     if s.beta != before.beta {
         let _ = app.emit("library:changed", ());
     }

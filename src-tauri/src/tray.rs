@@ -257,6 +257,7 @@ fn on_menu(app: &AppHandle, e: MenuEvent) {
         OPEN => show_window(app),
         PAUSE | RESUME => {
             if id == PAUSE {
+                crate::auto_update::user_stopped(&state, None);
                 state.downloads.pause_all();
             } else {
                 state.downloads.resume_all();
@@ -509,6 +510,7 @@ mod tests {
                 game_id: "a".into(),
                 title: "Game a".into(),
                 version_name: "1.0".into(),
+                version_id: "v1".into(),
                 kind: Kind::Install,
                 phase,
                 done_bytes: done,
@@ -520,6 +522,7 @@ mod tests {
             queued: (0..queued)
                 .map(|i| QueuedView {
                     game_id: i.to_string(),
+                    version_id: "v1".into(),
                     title: String::new(),
                     version_name: String::new(),
                 })

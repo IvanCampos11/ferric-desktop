@@ -290,6 +290,7 @@ pub async fn import_start(
         target,
         verify: true,
         pin,
+        auto: false,
     })?;
     let _ = app.emit("library:changed", ());
     Ok(Started {

@@ -154,6 +154,7 @@ pub async fn run(job: Job<'_>) -> Result<Manifest> {
         crate::disk::ensure_room(job.dir, needed, what)?;
     }
 
+    job.progress.touch_files();
     let fresh = blocking({
         let (plan, dir) = (plan.clone(), job.dir.to_path_buf());
         move || Ok(prepare_files(&dir, &plan)?)

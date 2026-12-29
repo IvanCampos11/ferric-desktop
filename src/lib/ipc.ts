@@ -7,6 +7,7 @@ import type {
   ActiveDownload,
   AppError,
   AppInfo,
+  AutoUpdateView,
   CloudSaveStatus,
   CollectionsView,
   CompatToolsView,
@@ -107,6 +108,10 @@ export const ipc = {
   launchOptions: (gameId: string) => invoke<LaunchOptionsView>('launch_options_get', { gameId }),
   setLaunchOptions: (gameId: string, options: LaunchOptions) =>
     invoke<void>('launch_options_set', { gameId, options }),
+
+  autoUpdate: (gameId: string) => invoke<AutoUpdateView>('auto_update_get', { gameId }),
+  setAutoUpdate: (gameId: string, enabled: boolean | null) =>
+    invoke<void>('auto_update_set', { gameId, enabled }),
 
   compatTools: () => invoke<CompatToolsView>('compat_tools'),
   setGameCompatTool: (gameId: string, tool: string | null) =>

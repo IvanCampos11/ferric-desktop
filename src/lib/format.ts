@@ -97,3 +97,31 @@ export function when(iso: string | null | undefined): string {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? 'unknown' : new Date(t).toLocaleString();
 }
+
+/** Minutes after midnight as the "HH:MM" a time field uses. */
+export function clock(minutes: number): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+
+/** "HH:MM" as minutes after midnight; null when it isn't a time. */
+export function clockMinutes(value: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(value);
+  if (!m) return null;
+  const [h, min] = [Number(m[1]), Number(m[2])];
+  return h < 24 && min < 60 ? h * 60 + min : null;
+}
+
+/** The slowest speed limit the app applies, in bytes per second. */
+export const MIN_SPEED_LIMIT = 64 * 1024;
+
+/**
+ * A typed limit in KB/s as bytes per second. Empty or 0 means no limit,
+ * small values are raised to the minimum; null when it isn't a number.
+ */
+export function speedLimit(kbPerSec: string): number | null {
+  const n = Number(kbPerSec.trim().replace(',', '.') || '0');
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n === 0 ? 0 : Math.max(MIN_SPEED_LIMIT, Math.round(n * 1024));
+}
+

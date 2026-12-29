@@ -3,6 +3,7 @@
   import { ipc } from '../lib/ipc';
   import { app, attempt, signedOut, toast } from '../lib/state.svelte';
   import { enterTv } from '../tv/mode';
+  import { clock, clockMinutes, speedLimit } from '../lib/format';
   import ProblemReports from '../components/ProblemReports.svelte';
   import DiskUsage from '../components/DiskUsage.svelte';
   import type { CompatToolsView, EmulatorView, LanStatus, Settings, SettingsPatch } from '../lib/types';
@@ -25,6 +26,22 @@
 
   let lan = $state<LanStatus | null>(null);
   let portInput = $state('');
+  let limitInput = $state('');
+
+  async function saveLimit() {
+    const limit = speedLimit(limitInput);
+    if (limit === null) {
+      toast('Enter a speed in KB/s, or 0 for no limit.', true);
+      return;
+    }
+    await save({ download_limit: limit });
+    limitInput = String((settings?.download_limit ?? 0) / 1024);
+  }
+
+  function saveTime(field: 'update_window_start' | 'update_window_end', value: string) {
+    const minutes = clockMinutes(value);
+    if (minutes !== null) save({ [field]: minutes });
+  }
 
   async function loadLan() {
     // Sharing (re)starts in the background after a change.
@@ -45,6 +62,7 @@
   onMount(async () => {
     settings = (await attempt(ipc.settings)) ?? null;
     portInput = String(settings?.lan_port ?? 0);
+    limitInput = String((settings?.download_limit ?? 0) / 1024);
     lan = (await attempt(ipc.lanStatus)) ?? null;
     emulators = (await attempt(ipc.emulators)) ?? [];
     await loadCompat();
@@ -116,6 +134,19 @@
           {#each [1, 2, 4, 6, 8, 12, 16] as n}<option value={n}>{n}</option>{/each}
         </select>
       </label>
+      <div class="field">
+        <div>
+          <div>Download speed limit (KB/s)</div>
+          <p class="muted small">
+            For all downloads together, from the server and from other PCs, including one that's running. 0 means no
+            limit; the lowest limit is 64 KB/s.
+          </p>
+        </div>
+        <div class="buttons">
+          <input class="port" inputmode="decimal" aria-label="Download speed limit in KB/s" bind:value={limitInput} />
+          <button onclick={saveLimit}>Save</button>
+        </div>
+      </div>
       <label class="field">
         <div>
           <div>Beta versions</div>
@@ -123,6 +154,44 @@
         </div>
         <input type="checkbox" checked={settings.beta} onchange={(e) => save({ beta: e.currentTarget.checked })} />
       </label>
+    </section>
+
+    <section>
+      <h3>Game updates</h3>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.game_auto_update} onchange={(e) => save({ game_auto_update: e.currentTarget.checked })} />
+            Update installed games automatically
+          </label>
+          <p class="muted small">
+            Does what the Update button does, without asking: changed game files are replaced and files the new version
+            drops are deleted. If the server can't say what changed, every file that isn't part of the game is removed,
+            including mods. Saves in the game's known save locations are kept. Each game can be set on its page.
+          </p>
+          <p class="muted small">
+            One game at a time, when nothing else is downloading or uploading and no game is running. Pinned versions,
+            unfinished downloads and games with unsettled cloud saves are left alone.
+          </p>
+        </div>
+      </div>
+      <div class="field">
+        <div>
+          <label class="check">
+            <input type="checkbox" checked={settings.update_window} onchange={(e) => save({ update_window: e.currentTarget.checked })} />
+            Only start them between
+          </label>
+          <p class="muted small">
+            This computer's time; the window may run past midnight. An update that has started is allowed to finish.
+          </p>
+        </div>
+        <div class="buttons">
+          <input type="time" aria-label="Updates may start from" disabled={!settings.update_window}
+            value={clock(settings.update_window_start)} onchange={(e) => saveTime('update_window_start', e.currentTarget.value)} />
+          <input type="time" aria-label="Updates may start until" disabled={!settings.update_window}
+            value={clock(settings.update_window_end)} onchange={(e) => saveTime('update_window_end', e.currentTarget.value)} />
+        </div>
+      </div>
     </section>
 
     <section>

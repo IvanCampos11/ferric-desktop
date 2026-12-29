@@ -3,6 +3,7 @@
 mod api;
 mod artwork;
 mod auth;
+mod auto_update;
 mod autostart;
 mod cloudsaves;
 mod collections;
@@ -74,6 +75,7 @@ pub fn run() {
             collections::start(app.handle().clone());
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
+            auto_update::start(app.handle().clone());
             problems::start(app.handle().clone());
             sessions::reattach(app.handle().clone());
             lan::apply(app.handle());
@@ -112,12 +114,14 @@ pub fn run() {
             collections::commands::collections_set_game,
             commands::install_game,
             commands::verify_game,
-            commands::cancel_download,
-            commands::downloads_get,
-            commands::downloads_pause_all,
-            commands::downloads_resume_all,
+            commands::queue::cancel_download,
+            commands::queue::downloads_get,
+            commands::queue::downloads_pause_all,
+            commands::queue::downloads_resume_all,
             commands::quit_app,
             commands::uninstall_game,
+            auto_update::commands::auto_update_get,
+            auto_update::commands::auto_update_set,
             commands::playing::launch_game,
             commands::playing::saves_resolve,
             commands::playing::saves_status,
