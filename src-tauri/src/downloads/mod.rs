@@ -10,6 +10,8 @@
 mod e2e_tests;
 pub(crate) mod engine;
 mod journal;
+pub(crate) mod limit;
+mod progress;
 #[cfg(test)]
 mod queue_tests;
 mod space;
@@ -17,14 +19,12 @@ mod transfer;
 
 use std::{
     collections::VecDeque,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
+    sync::{atomic::Ordering, Arc},
     time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
+pub use progress::Progress;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
@@ -62,77 +62,6 @@ pub enum DlState {
     Active,
 }
 
-/// Shared progress counters, updated by the engine and read by the UI.
-pub struct Progress {
-    kind: Mutex<Kind>,
-    phase: Mutex<Phase>,
-    done: AtomicU64,
-    total: AtomicU64,
-    bytes_per_sec: AtomicU64,
-    /// Verified bytes by source, for the whole job.
-    from_lan: AtomicU64,
-    from_server: AtomicU64,
-}
-
-impl Progress {
-    pub(crate) fn new() -> Self {
-        Self {
-            kind: Mutex::new(Kind::Install),
-            phase: Mutex::new(Phase::Preparing),
-            done: AtomicU64::new(0),
-            total: AtomicU64::new(0),
-            bytes_per_sec: AtomicU64::new(0),
-            from_lan: AtomicU64::new(0),
-            from_server: AtomicU64::new(0),
-        }
-    }
-
-    /// Counts a verified chunk or pack by where it came from.
-    pub fn fetched(&self, n: u64, from_lan: bool) {
-        let c = if from_lan {
-            &self.from_lan
-        } else {
-            &self.from_server
-        };
-        c.fetch_add(n, Ordering::Relaxed);
-    }
-
-    pub fn set_phase(&self, phase: Phase, total: u64) {
-        *self.phase.lock() = phase;
-        self.done.store(0, Ordering::Relaxed);
-        self.total.store(total, Ordering::Relaxed);
-    }
-
-    pub fn add(&self, n: u64) {
-        self.done.fetch_add(n, Ordering::Relaxed);
-    }
-
-    #[cfg(test)]
-    pub fn view_done(&self) -> u64 {
-        self.done.load(Ordering::Relaxed)
-    }
-
-    /// (from the network, from the server)
-    #[cfg(test)]
-    pub fn view_sources(&self) -> (u64, u64) {
-        (
-            self.from_lan.load(Ordering::Relaxed),
-            self.from_server.load(Ordering::Relaxed),
-        )
-    }
-
-    // `fetch_update` is deprecated in newer Rust in favour of `try_update`,
-    // which doesn't exist in our minimum version (1.84).
-    #[allow(deprecated)]
-    pub fn sub(&self, n: u64) {
-        let _ = self
-            .done
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |d| {
-                Some(d.saturating_sub(n))
-            });
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Request {
     pub game: Game,
@@ -141,6 +70,8 @@ pub struct Request {
     pub verify: bool,
     /// The user picked this exact version (rollback); don't offer updates.
     pub pin: bool,
+    /// Queued by automatic updates, not by the user.
+    pub auto: bool,
 }
 
 struct Active {
@@ -163,6 +94,8 @@ struct Inner {
 pub struct Downloads {
     inner: Mutex<Inner>,
     wake: Notify,
+    /// The speed limit every download shares.
+    pub limit: Arc<limit::Limiter>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -170,6 +103,7 @@ pub struct ActiveView {
     pub game_id: String,
     pub title: String,
     pub version_name: String,
+    pub version_id: String,
     pub kind: Kind,
     pub phase: Phase,
     pub done_bytes: u64,
@@ -183,6 +117,7 @@ pub struct ActiveView {
 #[derive(Debug, Serialize)]
 pub struct QueuedView {
     pub game_id: String,
+    pub version_id: String,
     pub title: String,
     pub version_name: String,
 }
@@ -283,6 +218,7 @@ impl Downloads {
                 .iter()
                 .map(|r| QueuedView {
                     game_id: r.game.id.clone(),
+                    version_id: r.target.id.clone(),
                     title: r.game.display_title().to_string(),
                     version_name: r.target.display_name().to_string(),
                 })
@@ -304,7 +240,7 @@ impl Downloads {
                     let active = Active {
                         req: req.clone(),
                         cancel: CancellationToken::new(),
-                        progress: Arc::new(Progress::new()),
+                        progress: Arc::new(Progress::limited(self.limit.clone())),
                         requeue: false,
                     };
                     let out = (req, active.cancel.clone(), active.progress.clone());
@@ -352,6 +288,7 @@ impl Active {
             game_id: self.req.game.id.clone(),
             title: self.req.game.display_title().to_string(),
             version_name: self.req.target.display_name().to_string(),
+            version_id: self.req.target.id.clone(),
             kind: *p.kind.lock(),
             phase: *p.phase.lock(),
             done_bytes: p.done.load(Ordering::Relaxed),
@@ -401,6 +338,8 @@ pub fn start_worker(app: AppHandle) {
             state
                 .downloads
                 .finish(matches!(result, Err(Error::Cancelled)));
+            let touched = progress.touched.load(Ordering::Relaxed);
+            crate::auto_update::job_finished(&state, &req, &result, touched);
             notify_finished(
                 &app,
                 req.game.display_title(),
@@ -459,12 +398,16 @@ async fn run_job(
     let api = state.api()?;
     let settings = state.settings();
     let game_id = req.game.id.as_str();
+    if !crate::auto_update::job_starting(state, req)? {
+        return Err(Error::Cancelled);
+    }
 
     // Record the pending operation before touching any files.
-    let (kind, from, install_dir, first_install) = {
+    let (kind, from, install_dir, first_install, resuming) = {
         let mut db = state.installs.lock();
         let existing = db.get(game_id).cloned();
         let (kind, from) = plan_kind(existing.as_ref(), &req.target, req.verify);
+        let resuming = existing.as_ref().is_some_and(|r| r.pending.is_some());
         let mut record = match existing {
             Some(r) => r,
             None => InstallRecord {
@@ -492,11 +435,22 @@ async fn run_job(
             from,
             record.install_dir.clone(),
             record.version.is_none(),
+            resuming,
         );
         db.put(record)?;
         out
     };
-    installs::write_marker(&install_dir, game_id)?;
+    // An automatic update that stops before changing any file leaves the game
+    // as it was, so it can still be played.
+    let undo = |e: Error| {
+        if req.auto && !resuming && !progress.touched.load(Ordering::Relaxed) {
+            if let Err(e) = state.installs.lock().update(game_id, |r| r.pending = None) {
+                log::warn!("could not undo the pending update of {game_id}: {e}");
+            }
+        }
+        e
+    };
+    installs::write_marker(&install_dir, game_id).map_err(undo)?;
     *progress.kind.lock() = kind;
     let _ = app.emit("library:changed", ());
 
@@ -527,10 +481,10 @@ async fn run_job(
                 log::warn!("manifest for {} changed; retrying", req.target.id);
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(3)) => {}
-                    _ = cancel.cancelled() => return Err(Error::Cancelled),
+                    _ = cancel.cancelled() => return Err(undo(Error::Cancelled)),
                 }
             }
-            result => break result?,
+            result => break result.map_err(undo)?,
         }
     };
     crate::lan::remember(app, &server_url, &req.target.id, &manifest);

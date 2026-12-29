@@ -8,6 +8,7 @@
   import ImportDialog from '../components/ImportDialog.svelte';
   import CollectionButtons from '../components/CollectionButtons.svelte';
   import LaunchOptions from '../components/LaunchOptions.svelte';
+  import AutoUpdate from '../components/AutoUpdate.svelte';
 
   let { gameId }: { gameId: string } = $props();
 
@@ -297,6 +298,7 @@
                   onclick={() => (confirmUninstall = true)}>Uninstall</button>
               {/if}
             </div>
+            {#if !entry.installed.pinned}<AutoUpdate {gameId} />{/if}
           </div>
         {/if}
 

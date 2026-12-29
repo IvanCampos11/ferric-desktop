@@ -27,6 +27,16 @@ pub struct Settings {
     /// Download Ferric updates in the background and install them when
     /// nothing is running (packages still wait for the user's go-ahead).
     pub auto_update: bool,
+    /// Update installed games on their own (see `auto_update`). Each game
+    /// can override it on its page.
+    pub game_auto_update: bool,
+    /// Only start those updates between the two times below.
+    pub update_window: bool,
+    /// Minutes after local midnight; the window may cross midnight.
+    pub update_window_start: u16,
+    pub update_window_end: u16,
+    /// Download speed limit in bytes per second (0 = no limit).
+    pub download_limit: u64,
     /// Desktop notifications for background events (see `notify`).
     pub notifications: bool,
     /// Download from other PCs on the network that have the version (`lan`).
@@ -67,6 +77,11 @@ impl Default for Settings {
             compat_tool: None,
             app_prereleases: false,
             auto_update: true,
+            game_auto_update: false,
+            update_window: false,
+            update_window_start: 2 * 60,
+            update_window_end: 7 * 60,
+            download_limit: 0,
             notifications: true,
             lan_download: true,
             lan_share: true,
@@ -95,6 +110,11 @@ pub struct SettingsPatch {
     pub compat_tool: Option<String>,
     pub app_prereleases: Option<bool>,
     pub auto_update: Option<bool>,
+    pub game_auto_update: Option<bool>,
+    pub update_window: Option<bool>,
+    pub update_window_start: Option<u16>,
+    pub update_window_end: Option<u16>,
+    pub download_limit: Option<u64>,
     pub notifications: Option<bool>,
     pub lan_download: Option<bool>,
     pub lan_share: Option<bool>,
@@ -147,6 +167,26 @@ impl Settings {
         }
         if let Some(v) = patch.auto_update {
             self.auto_update = v;
+        }
+        if let Some(v) = patch.game_auto_update {
+            self.game_auto_update = v;
+        }
+        if let Some(v) = patch.update_window {
+            self.update_window = v;
+        }
+        for (value, field) in [
+            (patch.update_window_start, &mut self.update_window_start),
+            (patch.update_window_end, &mut self.update_window_end),
+        ] {
+            if let Some(v) = value {
+                if v >= 24 * 60 {
+                    return Err(Error::invalid("Choose a time of day."));
+                }
+                *field = v;
+            }
+        }
+        if let Some(v) = patch.download_limit {
+            self.download_limit = crate::downloads::limit::normalize(v);
         }
         if let Some(n) = patch.notifications {
             self.notifications = n;
@@ -243,6 +283,13 @@ mod tests {
         assert!(!Settings::load(&path).setup_done);
         std::fs::write(&path, r#"{"library_dir":"/games"}"#).unwrap();
         assert!(!Settings::load(&path).setup_done);
+    }
+
+    #[test]
+    fn game_updates_default_off_and_unlimited() {
+        let s = Settings::default();
+        assert!(!s.game_auto_update);
+        assert_eq!(s.download_limit, 0);
     }
 
     #[test]

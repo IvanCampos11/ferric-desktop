@@ -61,6 +61,7 @@ pub struct AppState {
     pub installs: Mutex<InstallDb>,
     pub library: Mutex<LibraryCache>,
     pub downloads: Downloads,
+    pub auto_update: crate::auto_update::Store,
     pub running: Running,
     pub uploads: crate::uploads::Uploads,
     pub cloud: crate::cloudsaves::CloudSaves,
@@ -81,12 +82,15 @@ impl AppState {
         let settings = Settings::load(&paths.settings());
         crate::emulators::set_overrides(settings.emulators.clone());
         let session = settings.server_url.as_deref().and_then(restore_session);
+        let downloads = Downloads::default();
+        downloads.limit.set(settings.download_limit);
         Ok(Self {
             installs: Mutex::new(InstallDb::load(paths.installs())),
             library: Mutex::new(fsutil::read_json_or_default(&paths.library())),
             settings: RwLock::new(settings),
             session: RwLock::new(session),
-            downloads: Downloads::default(),
+            downloads,
+            auto_update: crate::auto_update::Store::load(paths.data.join("auto_update.json")),
             running: Running::default(),
             uploads: Default::default(),
             cloud: crate::cloudsaves::CloudSaves::load(&paths.cloud_saves()),

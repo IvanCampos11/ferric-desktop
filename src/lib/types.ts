@@ -384,6 +384,15 @@ export interface Settings {
   app_prereleases: boolean;
   /** Download updates in the background and install them when nothing is running. */
   auto_update: boolean;
+  /** Update installed games on their own; each game can override it. */
+  game_auto_update: boolean;
+  /** Only start those updates between the two times. */
+  update_window: boolean;
+  /** Minutes after local midnight; the window may cross midnight. */
+  update_window_start: number;
+  update_window_end: number;
+  /** Bytes per second, 0 = no limit. */
+  download_limit: number;
   /** Desktop notifications while Ferric is in the background. */
   notifications: boolean;
   /** Download from other PCs on the network that have the version. */
@@ -422,6 +431,11 @@ export type SettingsPatch = Partial<
     | 'device_name'
     | 'app_prereleases'
     | 'auto_update'
+    | 'game_auto_update'
+    | 'update_window'
+    | 'update_window_start'
+    | 'update_window_end'
+    | 'download_limit'
     | 'notifications'
     | 'lan_download'
     | 'lan_share'
@@ -561,4 +575,11 @@ export interface ProblemsView {
   /** Whether the server takes reports (null until asked). */
   server_supports: boolean | null;
   entries: ProblemEntry[];
+}
+
+export interface AutoUpdateView {
+  /** This game's own choice; null follows Settings. */
+  enabled: boolean | null;
+  /** What Settings says. */
+  default_on: boolean;
 }

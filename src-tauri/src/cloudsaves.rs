@@ -210,6 +210,12 @@ fn load_sync(state: &AppState, game_id: &str) -> GameSync {
     db.games.get(game_id).cloned().unwrap_or_default()
 }
 
+/// Saves that still need a choice, a finished restore or an upload.
+pub fn unsettled(state: &AppState, game_id: &str) -> bool {
+    let sync = load_sync(state, game_id);
+    sync.conflict || sync.restoring.is_some() || sync.pending_upload
+}
+
 fn store_sync(state: &AppState, game_id: &str, f: impl FnOnce(&mut GameSync)) {
     store_sync_at(&state.paths.cloud_saves(), game_id, f)
 }

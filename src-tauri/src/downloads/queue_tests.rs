@@ -15,6 +15,7 @@ fn req(game: &str) -> Request {
         target: v("v1"),
         verify: false,
         pin: false,
+        auto: false,
     }
 }
 

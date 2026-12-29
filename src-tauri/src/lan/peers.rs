@@ -201,6 +201,8 @@ impl Peers {
             buf.extend_from_slice(&piece);
             progress.add(piece.len() as u64);
             *received += piece.len() as u64;
+            // `fetch` drops this future on cancel, so the wait ends too.
+            progress.limit().take(piece.len() as u64).await;
         }
         if buf.len() as u64 != len {
             return Err(bad("closed early".into()));

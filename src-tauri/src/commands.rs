@@ -26,6 +26,7 @@ use crate::{
 };
 
 pub mod playing;
+pub mod queue;
 pub mod settings;
 pub mod upload;
 
@@ -317,6 +318,7 @@ pub async fn install_game(
         target,
         verify: false,
         pin,
+        auto: false,
     })?;
     let _ = app.emit("library:changed", ());
     Ok(())
@@ -345,35 +347,10 @@ pub fn verify_game(app: AppHandle, state: St<'_>, game_id: String) -> Result<()>
         target,
         verify: true,
         pin: record.pinned,
+        auto: false,
     })?;
     let _ = app.emit("library:changed", ());
     Ok(())
-}
-
-/// Pauses the active download (resumable) or removes a queued one.
-#[tauri::command]
-pub fn cancel_download(app: AppHandle, state: St<'_>, game_id: String) {
-    if state.downloads.cancel(&game_id) {
-        let _ = app.emit("library:changed", ());
-    }
-}
-
-#[tauri::command]
-pub fn downloads_get(state: St<'_>) -> DownloadsView {
-    state.downloads.snapshot()
-}
-
-/// Pauses the active download and holds the queue.
-#[tauri::command]
-pub fn downloads_pause_all(app: AppHandle, state: St<'_>) {
-    state.downloads.pause_all();
-    let _ = app.emit("library:changed", ());
-}
-
-#[tauri::command]
-pub fn downloads_resume_all(app: AppHandle, state: St<'_>) {
-    state.downloads.resume_all();
-    let _ = app.emit("library:changed", ());
 }
 
 /// Quits even when closing the window would only hide it.

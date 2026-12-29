@@ -473,6 +473,13 @@ pub async fn install_move(
             "Another game is being moved. Wait for it to finish.",
         ));
     }
+    // A download may have been queued while the folder was being measured.
+    if state.downloads.state_of(&game_id).is_some() {
+        state.moving.end(&game_id);
+        return Err(Error::invalid(
+            "Cancel the download before moving the game.",
+        ));
+    }
     let journal = Journal {
         game_id: game_id.clone(),
         from: from.clone(),
