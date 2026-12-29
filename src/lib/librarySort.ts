@@ -3,7 +3,7 @@
 import { isConsole } from './format';
 import type { GameEntry } from './types';
 
-export type SortBy = 'name' | 'recent' | 'added' | 'size';
+export type SortBy = 'name' | 'recent' | 'added' | 'size' | 'playtime';
 export type FilterBy = 'all' | 'installed' | 'updates' | 'pc' | 'consoles';
 
 export const sortOptions: { value: SortBy; label: string }[] = [
@@ -11,6 +11,7 @@ export const sortOptions: { value: SortBy; label: string }[] = [
   { value: 'recent', label: 'Recently played' },
   { value: 'added', label: 'Recently added' },
   { value: 'size', label: 'Size' },
+  { value: 'playtime', label: 'Playtime' },
 ];
 
 export const filterOptions: { value: FilterBy; label: string }[] = [
@@ -75,30 +76,9 @@ export function matches(g: GameEntry, filter: FilterBy): boolean {
   }
 }
 
-const time = (iso: string | null | undefined) => {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? -Infinity : t;
-};
-
-const byName = (a: GameEntry, b: GameEntry) =>
-  titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: 'base' });
-
-/** A copy of `games` in the chosen order; ties fall back to the name. */
-export function sorted(games: GameEntry[], by: SortBy): GameEntry[] {
-  const key: (g: GameEntry) => number =
-    by === 'recent'
-      ? (g) => time(g.game.playtime?.last_played_at)
-      : by === 'added'
-        ? (g) => time(g.added_at)
-        : by === 'size'
-          ? (g) => g.size
-          : () => 0;
-  return [...games].sort((a, b) => {
-    const ka = key(a);
-    const kb = key(b);
-    return ka === kb ? byName(a, b) : kb > ka ? 1 : -1;
-  });
-}
+/** A copy of `games` in the chosen order, as ranked by Rust (library_order). */
+export const sorted = (games: GameEntry[], by: SortBy): GameEntry[] =>
+  [...games].sort((a, b) => a.ranks[by] - b.ranks[by]);
 
 /** Installed games with an update waiting. */
 export const withUpdates = (games: GameEntry[]) => games.filter((g) => g.status === 'update_available');

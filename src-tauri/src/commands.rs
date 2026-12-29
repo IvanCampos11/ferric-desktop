@@ -17,6 +17,7 @@ use crate::{
     installs::{self, InstallRecord},
     launcher,
     library::{self, GameEntry},
+    library_order,
     pairing::{self, PairInfo},
     saves::{self, SaveContext, SaveEnv, SaveView},
     settings::{Settings, SettingsPatch},
@@ -216,7 +217,7 @@ pub async fn library_get(state: St<'_>, refresh: bool) -> Result<LibraryView> {
         }
     }
     let mut entries: Vec<GameEntry> = games.into_iter().map(|g| entry(&state, g)).collect();
-    entries.sort_by_cached_key(|e| e.game.display_title().to_lowercase());
+    library_order::rank(&mut entries);
     Ok(LibraryView {
         games: entries,
         offline,

@@ -6,6 +6,7 @@
   import { backupReason, cloudButton, conflictIntro, newerSide } from '../lib/saves';
   import ProgressBar from '../components/ProgressBar.svelte';
   import ImportDialog from '../components/ImportDialog.svelte';
+  import CollectionButtons from '../components/CollectionButtons.svelte';
 
   let { gameId }: { gameId: string } = $props();
 
@@ -246,6 +247,7 @@
       {:else}
         <button class="big" disabled>No version for this computer yet</button>
       {/if}
+      <CollectionButtons {gameId} />
     </section>
 
     <dl class="stats">

@@ -1,6 +1,7 @@
 //! HTTP client for the Ferric client API. The bearer token lives only here and
 //! in the OS keychain; it is never handed to the webview.
 
+mod collections;
 mod reports;
 mod serverinfo;
 mod types;
@@ -15,6 +16,7 @@ use crate::{
     error::{Error, Result},
     fsutil,
 };
+pub use collections::{Collection, CollectionLimits};
 pub use serverinfo::{cap, Compat, CompatStatus, ServerInfoResponse};
 pub use types::*;
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { FAVOURITES, lists, loadCollections } from '../lib/collections.svelte';
   import { isConsole } from '../lib/format';
   import { platformOf, sorted } from '../lib/librarySort';
   import type { GameEntry } from '../lib/types';
@@ -8,8 +10,20 @@
 
   const onDisk = (g: GameEntry) => g.status !== 'not_installed' && g.status !== 'unavailable';
 
+  onMount(() => {
+    loadCollections();
+  });
+
+  // Empty when the server has no collections, which hides the row.
+  const favourites = $derived(new Set(lists().find((c) => c.id === FAVOURITES)?.game_ids));
+
   const rows = $derived(
     [
+      {
+        key: 'favourites',
+        label: 'Favourites',
+        items: sorted(games.filter((g) => favourites.has(g.game.id)), 'name'),
+      },
       {
         key: 'recent',
         label: 'Recently played',

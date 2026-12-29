@@ -8,6 +8,7 @@ import type {
   AppError,
   AppInfo,
   CloudSaveStatus,
+  CollectionsView,
   CompatToolsView,
   DownloadFinished,
   DownloadsView,
@@ -65,6 +66,16 @@ export const ipc = {
 
   library: (refresh = false) => invoke<LibraryView>('library_get', { refresh }),
   game: (gameId: string) => invoke<GameDetail>('game_get', { gameId }),
+
+  collections: () => invoke<CollectionsView>('collections_get'),
+  /** Sends queued changes and reads the lists again. */
+  collectionsSync: () => invoke<CollectionsView>('collections_sync'),
+  collectionCreate: (name: string, gameId: string | null = null) =>
+    invoke<CollectionsView>('collections_create', { name, gameId }),
+  collectionRename: (id: string, name: string) => invoke<CollectionsView>('collections_rename', { id, name }),
+  collectionDelete: (id: string) => invoke<CollectionsView>('collections_delete', { id }),
+  collectionSetGame: (id: string, gameId: string, member: boolean) =>
+    invoke<CollectionsView>('collections_set_game', { id, gameId, member }),
 
   install: (gameId: string, versionId: string | null = null) =>
     invoke<void>('install_game', { gameId, versionId }),
@@ -152,6 +163,10 @@ interface EventMap {
   'downloads:progress': ActiveDownload;
   'downloads:finished': DownloadFinished;
   'library:changed': null;
+  /** Favourites and collections were synced. */
+  'collections:changed': null;
+  /** The server refused a change (a limit is reached). */
+  'collections:problem': string;
   'session:expired': null;
   'game:error': { game_id: string; message: string };
   /** Something went wrong: show the player the notice. */

@@ -31,6 +31,8 @@ pub mod cap {
     pub const SAVE_CHUNKS: &str = "save_chunks";
     /// `POST /reports`: problem reports (see `crate::problems`).
     pub const PROBLEM_REPORTS: &str = "problem_reports";
+    /// `/collections`: favourites and collections (see `crate::collections`).
+    pub const COLLECTIONS: &str = "collections";
 }
 
 /// What servers without `/info` offer (cloud saves come from `/me`).

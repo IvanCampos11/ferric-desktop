@@ -20,6 +20,15 @@
   import GameMenu from '../components/GameMenu.svelte';
   import UpdateAllButton from '../components/UpdateAllButton.svelte';
   import GameDetail from './GameDetail.svelte';
+  import CollectionsDialog from '../components/CollectionsDialog.svelte';
+  import { collections, FAVOURITES, lists, listName, loadCollections } from '../lib/collections.svelte';
+
+  // Which collection the library is narrowed to ('' = everything).
+  let listId = $state(localStorage.getItem('library.collection') ?? '');
+  let editing = $state(false);
+  const picked = $derived(lists().find((c) => c.id === listId));
+  const favourites = $derived(new Set(lists().find((c) => c.id === FAVOURITES)?.game_ids));
+  $effect(() => localStorage.setItem('library.collection', listId));
 
   let games = $state<GameEntry[]>([]);
   let offline = $state(false);
@@ -32,6 +41,7 @@
 
   async function load(refresh: boolean) {
     refreshing = refresh;
+    if (refresh) loadCollections();
     const view = await attempt(() => ipc.library(refresh));
     refreshing = false;
     if (view) {
@@ -54,6 +64,7 @@
     sorted(
       games.filter((g) => {
         if (!matches(g, filterBy)) return false;
+        if (picked && !picked.game_ids.includes(g.game.id)) return false;
         const q = query.trim().toLowerCase();
         return !q || titleOf(g).toLowerCase().includes(q);
       }),
@@ -104,11 +115,15 @@
     if (id) (document.getElementById(`row-${id}`) ?? document.getElementById(`card-${id}`))?.focus();
   }
 
-  // Sidebar groups: what's on this computer first, then everything else.
+  // Sidebar groups: favourites pinned on top, then what's on this computer,
+  // then everything else.
+  const isFavourite = (g: GameEntry) => favourites.has(g.game.id);
+  const others = $derived(visible.filter((g) => !isFavourite(g)));
   const groups = $derived(
     [
-      { label: 'Installed', items: visible.filter(onDisk) },
-      { label: 'Not installed', items: visible.filter((g) => !onDisk(g)) },
+      { label: 'Favourites', items: visible.filter(isFavourite) },
+      { label: 'Installed', items: others.filter(onDisk) },
+      { label: 'Not installed', items: others.filter((g) => !onDisk(g)) },
     ].filter((grp) => grp.items.length),
   );
   const ordered = $derived(groups.flatMap((grp) => grp.items));
@@ -163,6 +178,19 @@
         {#each sortOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
       </select>
     </div>
+
+    {#if lists().length}
+      <div class="filters">
+        <select aria-label="Collection" title="Collection" value={picked ? listId : ''} onchange={(e) => (listId = e.currentTarget.value)}>
+          <option value="">All collections</option>
+          {#each lists() as c (c.id)}<option value={c.id}>{listName(c)}</option>{/each}
+        </select>
+        <button class="home" onclick={() => (editing = true)}>Edit</button>
+      </div>
+      {#if offline && collections.view?.pending}
+        <p class="notice">Collection changes will sync when the server is reachable.</p>
+      {/if}
+    {/if}
 
     {#if offline}
       <p class="notice">Offline: showing your cached library. Installed games still play.</p>
@@ -251,6 +279,10 @@
     {/if}
   </section>
 </div>
+
+{#if editing}
+  <CollectionsDialog onclose={() => (editing = false)} />
+{/if}
 
 {#if menu}
   {#key menu}<GameMenu entry={menu.entry} x={menu.x} y={menu.y} onclose={closeMenu} />{/key}

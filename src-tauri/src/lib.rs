@@ -5,6 +5,7 @@ mod artwork;
 mod auth;
 mod autostart;
 mod cloudsaves;
+mod collections;
 mod commands;
 mod compat;
 mod disk;
@@ -19,6 +20,7 @@ mod installs;
 mod lan;
 mod launcher;
 mod library;
+mod library_order;
 mod moves;
 mod notify;
 mod pairing;
@@ -68,6 +70,7 @@ pub fn run() {
         .setup(|app| {
             let state = state::AppState::load(app.handle())?;
             app.manage(state);
+            collections::start(app.handle().clone());
             downloads::start_worker(app.handle().clone());
             updates::start_checker(app.handle().clone());
             problems::start(app.handle().clone());
@@ -100,6 +103,12 @@ pub fn run() {
             commands::sign_out,
             commands::library_get,
             commands::game_get,
+            collections::commands::collections_get,
+            collections::commands::collections_sync,
+            collections::commands::collections_create,
+            collections::commands::collections_rename,
+            collections::commands::collections_delete,
+            collections::commands::collections_set_game,
             commands::install_game,
             commands::verify_game,
             commands::cancel_download,

@@ -218,6 +218,8 @@ export interface GameEntry {
   added_at: string | null;
   /** Size of the installed build, else of the one an install would pick. */
   size: number;
+  /** This game's place in each sort order (library list only). */
+  ranks: { name: number; recent: number; added: number; size: number; playtime: number };
 }
 
 export interface LibraryView {
@@ -333,6 +335,9 @@ export interface LocalBackup {
 }
 
 // Generated from the Rust types (src-tauri, `cargo test`); see src/lib/generated.
+export type { Collection } from './generated/Collection';
+export type { CollectionLimits } from './generated/CollectionLimits';
+export type { CollectionsView } from './generated/CollectionsView';
 export type { CompatTool } from './generated/CompatTool';
 export type { CompatToolsView } from './generated/CompatToolsView';
 export type { ToolKind } from './generated/ToolKind';
