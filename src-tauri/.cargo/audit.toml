@@ -1,9 +1,0 @@
-[advisories]
-# RUSTSEC-2026-0724 (zbus: a message with an unknown header field can drop the
-# D-Bus connection). Fixed in zbus 6.9, which notify-rust now uses. The other
-# copies come from secret-service 4 (via keyring 3) and the Tauri 2 plugins
-# (notification, opener, single-instance), which have no release on zbus 6.9
-# yet. The effect is a lost session-bus connection for the app (notifications,
-# keyring, single-instance), not code execution or data exposure. Remove this
-# once those dependencies move to zbus >= 6.9.
-ignore = ["RUSTSEC-2026-0724"]
