@@ -257,6 +257,8 @@ npm test                     # UI logic tests (TV mode navigation), Node's built
 
 The rule is: **logic lives in Rust; the UI only renders state and calls commands.**
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module map and how to add a command, view, runner or server-backed feature.
+
 ```
 src-tauri/src/
   lib.rs           App setup: plugins, the ferric:// protocol, the command list
