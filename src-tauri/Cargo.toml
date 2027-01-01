@@ -34,7 +34,10 @@ globset = "0.4"
 hex = "0.4"
 hmac = "0.12"
 if-addrs = "0.13"
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# The device token lives in the OS keychain: this API plus one store per
+# platform (below). The `keyring` 3 facade is not used because it locks an old
+# zbus with open advisories even when its zbus backend is off.
+keyring-core = "1"
 log = "0.4"
 parking_lot = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -69,3 +72,12 @@ opt-level = 3
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { version = "1.1", default-features = false }

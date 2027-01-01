@@ -45,7 +45,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
 
     #[error("Keychain error: {0}")]
-    Keyring(#[from] keyring::Error),
+    Keyring(#[from] keyring_core::Error),
 
     #[error("{0}")]
     Internal(String),
